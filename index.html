@@ -15,7 +15,6 @@
       --primary-hover: #2563eb;
       --primary-glow: rgba(59, 130, 246, 0.25);
       --success: #10b981;
-      --warning: #f59e0b;
       --danger: #ef4444;
       --text: #f3f4f6;
       --text-muted: #9ca3af;
@@ -42,7 +41,7 @@
 
     .container {
       width: 100%;
-      max-width: 720px;
+      max-width: 680px;
     }
 
     .card {
@@ -51,7 +50,7 @@
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
       border-radius: var(--radius);
-      padding: 28px;
+      padding: 24px;
       margin-bottom: 20px;
       box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.4);
     }
@@ -60,114 +59,46 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 20px;
-      padding-bottom: 14px;
+      margin-bottom: 16px;
+      padding-bottom: 12px;
       border-bottom: 1px solid var(--card-border);
     }
 
     .header-title {
-      font-size: 1.2rem;
+      font-size: 1.15rem;
       font-weight: 700;
+    }
+
+    /* 极简单行状态条 */
+    .meta-bar {
       display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .badge {
-      display: inline-block;
-      font-size: 0.75rem;
-      font-weight: 600;
-      padding: 2px 8px;
-      border-radius: 9999px;
-      background: rgba(59, 130, 246, 0.15);
-      color: var(--primary);
-      border: 1px solid rgba(59, 130, 246, 0.3);
-    }
-
-    .badge-success {
-      background: rgba(16, 185, 129, 0.15);
-      color: var(--success);
-      border: 1px solid rgba(16, 185, 129, 0.3);
-    }
-
-    .badge-secondary {
-      background: rgba(156, 163, 175, 0.15);
+      flex-wrap: wrap;
+      gap: 10px 16px;
+      background: #111827;
+      border: 1px solid var(--card-border);
+      border-radius: 6px;
+      padding: 10px 14px;
+      font-size: 0.82rem;
       color: var(--text-muted);
-      border: 1px solid rgba(156, 163, 175, 0.2);
+      margin-bottom: 18px;
     }
 
-    /* 只读凭据信息面板 */
-    .server-facts-box {
-      background: rgba(17, 24, 39, 0.85);
-      border: 1px solid rgba(255, 255, 255, 0.05);
-      border-radius: 8px;
-      padding: 16px;
-      margin-bottom: 20px;
-    }
-
-    .section-title {
-      font-size: 0.85rem;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--text-muted);
-      margin-bottom: 12px;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .facts-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-      gap: 12px;
-    }
-
-    .fact-item {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-
-    .fact-label {
-      font-size: 0.75rem;
-      color: #6b7280;
-    }
-
-    .fact-value {
-      font-size: 0.85rem;
-      font-family: monospace;
+    .meta-bar code {
       color: #e5e7eb;
-      background: #0d1322;
-      padding: 6px 10px;
-      border-radius: 4px;
-      border: 1px solid #1f293d;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      word-break: break-all;
-    }
-
-    .fact-value code {
-      font-family: inherit;
+      font-family: monospace;
+      font-weight: 600;
     }
 
     .form-group {
-      margin-bottom: 18px;
+      margin-bottom: 16px;
     }
 
     label {
       display: block;
-      font-size: 0.875rem;
+      font-size: 0.85rem;
       font-weight: 500;
       color: var(--text-muted);
       margin-bottom: 6px;
-    }
-
-    .label-hint {
-      font-size: 0.75rem;
-      color: #6b7280;
-      margin-left: 6px;
     }
 
     input, textarea {
@@ -176,7 +107,7 @@
       border: 1px solid var(--input-border);
       color: var(--text);
       border-radius: 6px;
-      padding: 10px 14px;
+      padding: 9px 12px;
       font-size: 0.9rem;
       transition: border-color 0.15s ease, box-shadow 0.15s ease;
       outline: none;
@@ -189,7 +120,7 @@
 
     textarea {
       resize: vertical;
-      min-height: 90px;
+      min-height: 80px;
       font-family: monospace;
       font-size: 0.85rem;
     }
@@ -197,7 +128,7 @@
     .checkbox-group {
       display: flex;
       gap: 16px;
-      margin-top: 8px;
+      margin-top: 6px;
     }
 
     .checkbox-label {
@@ -217,7 +148,7 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      padding: 10px 18px;
+      padding: 9px 16px;
       font-size: 0.875rem;
       font-weight: 600;
       border-radius: 6px;
@@ -225,7 +156,6 @@
       cursor: pointer;
       transition: all 0.15s ease;
       text-decoration: none;
-      gap: 6px;
     }
 
     .btn-primary {
@@ -249,7 +179,7 @@
     }
 
     .btn-sm {
-      padding: 5px 10px;
+      padding: 4px 10px;
       font-size: 0.75rem;
     }
 
@@ -264,13 +194,10 @@
     }
 
     .notice {
-      padding: 12px 14px;
+      padding: 10px 12px;
       border-radius: 6px;
       font-size: 0.85rem;
-      margin-bottom: 18px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
+      margin-bottom: 16px;
     }
 
     .notice-info {
@@ -289,30 +216,30 @@
       background: #111827;
       border: 1px solid #1f2937;
       border-radius: 6px;
-      padding: 14px;
-      margin-top: 18px;
+      padding: 12px 14px;
+      margin-top: 16px;
     }
 
     .feed-url-row {
       display: flex;
       gap: 8px;
-      margin-top: 8px;
+      margin-top: 6px;
     }
 
     .feed-url-input {
       font-family: monospace;
-      font-size: 0.85rem;
+      font-size: 0.82rem;
       color: #60a5fa;
     }
 
     .preview-box {
-      margin-top: 18px;
+      margin-top: 16px;
       border-top: 1px solid var(--card-border);
-      padding-top: 14px;
+      padding-top: 12px;
     }
 
     .preview-title {
-      font-size: 0.875rem;
+      font-size: 0.85rem;
       font-weight: 600;
       color: var(--text-muted);
       margin-bottom: 8px;
@@ -325,10 +252,10 @@
       background: #111827;
       border: 1px solid #1f2937;
       border-radius: 6px;
-      padding: 8px 12px;
-      margin-bottom: 8px;
+      padding: 7px 10px;
+      margin-bottom: 6px;
       font-family: monospace;
-      font-size: 0.78rem;
+      font-size: 0.75rem;
       word-break: break-all;
       display: flex;
       justify-content: space-between;
@@ -341,7 +268,7 @@
     }
 
     .login-container {
-      max-width: 400px;
+      max-width: 380px;
       margin: 80px auto 0;
     }
 
@@ -352,9 +279,9 @@
       background: #1f2937;
       border: 1px solid #374151;
       color: #f3f4f6;
-      padding: 10px 18px;
-      border-radius: 8px;
-      font-size: 0.875rem;
+      padding: 8px 16px;
+      border-radius: 6px;
+      font-size: 0.85rem;
       box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.5);
       opacity: 0;
       transform: translateY(10px);
@@ -379,21 +306,18 @@
   <div id="login-view" class="container login-container">
     <div class="card">
       <div class="header">
-        <div class="header-title">
-          <span>EdgePage 控制面板</span>
-        </div>
-        <span class="badge">同源网关</span>
+        <div class="header-title">EdgePage</div>
       </div>
       <div id="login-error" class="notice notice-danger hidden"></div>
       <div id="github-pages-tip" class="notice notice-info hidden">
-        当前直接从 GitHub Pages 访问。若要管理 Worker，请访问您的 Worker 同源地址：<code>https://&lt;your-worker-domain&gt;/admin</code>
+        当前为独立静态托管模式。请访问 Worker 同源地址：<code>https://&lt;your-worker&gt;/admin</code>
       </div>
       <form id="login-form">
         <div class="form-group">
-          <label for="admin-password">管理密码 (ADMIN_TOKEN / TOKEN / UUID)</label>
-          <input type="password" id="admin-password" placeholder="输入控制台密码" required autofocus>
+          <label for="admin-password">管理密码</label>
+          <input type="password" id="admin-password" placeholder="输入密码" required autofocus>
         </div>
-        <button type="submit" class="btn btn-primary" id="login-btn">登 录</button>
+        <button type="submit" class="btn btn-primary" id="login-btn">登录</button>
       </form>
     </div>
   </div>
@@ -402,65 +326,34 @@
   <div id="dashboard-view" class="container hidden">
     <div class="card">
       <div class="header">
-        <div class="header-title">
-          <span>EdgePage 节点分发中心</span>
-          <span class="badge badge-success">同源已连接</span>
-        </div>
+        <div class="header-title">EdgePage</div>
         <button type="button" class="btn btn-danger btn-sm" id="logout-btn">退出</button>
       </div>
 
-      <!-- 1. 服务端只读凭据事实（只展示，不可随意更改以防失效） -->
-      <div class="server-facts-box">
-        <div class="section-title">
-          <span>🔒 中继服务事实（由 Worker 环境变量严格锁定）</span>
-        </div>
-        <div class="facts-grid">
-          <div class="fact-item">
-            <span class="fact-label">Worker 域名 (Host / SNI)</span>
-            <div class="fact-value"><code id="fact-host">加载中...</code></div>
-          </div>
-          <div class="fact-item">
-            <span class="fact-label">接入路径 (WS_PATH)</span>
-            <div class="fact-value"><code id="fact-wspath">加载中...</code></div>
-          </div>
-          <div class="fact-item">
-            <span class="fact-label">Protocol A 状态 (VLESS)</span>
-            <div class="fact-value">
-              <span id="fact-proto-a-status">检测中...</span>
-              <button type="button" class="btn btn-secondary btn-sm" id="copy-uuid-btn">复制</button>
-            </div>
-          </div>
-          <div class="fact-item">
-            <span class="fact-label">Protocol B 状态 (Trojan)</span>
-            <div class="fact-value">
-              <span id="fact-proto-b-status">检测中...</span>
-              <button type="button" class="btn btn-secondary btn-sm" id="copy-token-btn">复制</button>
-            </div>
-          </div>
-        </div>
+      <!-- 极简单行服务端事实 -->
+      <div class="meta-bar">
+        <span>域名: <code id="fact-host">-</code></span>
+        <span>路径: <code id="fact-wspath">-</code></span>
+        <span>VLESS: <code id="fact-vless">-</code></span>
+        <span>Trojan: <code id="fact-trojan">-</code></span>
       </div>
 
-      <!-- 2. 分发与优化配置（前端核心业务：优选 IP 与分发包装） -->
       <form id="distribution-form">
-        <div class="section-title">
-          <span>⚙️ 分发与优化设置</span>
+        <div class="form-group">
+          <label for="cfg-prefix">节点前缀</label>
+          <input type="text" id="cfg-prefix" value="EdgeRelay" required>
         </div>
 
         <div class="form-group">
-          <label for="cfg-prefix">节点备注前缀<span class="label-hint">用于客户端显示的节点名称</span></label>
-          <input type="text" id="cfg-prefix" placeholder="例如 EdgeRelay 或 香港优选" value="EdgeRelay">
+          <label for="cfg-preferred">优选 IP</label>
+          <textarea id="cfg-preferred" placeholder="每行一个 IP（留空仅使用域名）"></textarea>
         </div>
 
         <div class="form-group">
-          <label for="cfg-preferred">优选 IP 列表 (可选)<span class="label-hint">每行一个 IP，自动为每个 IP 生成专属直连节点</span></label>
-          <textarea id="cfg-preferred" placeholder="留空仅生成 Worker 域名默认节点&#10;104.16.0.1&#10;104.17.0.1"></textarea>
-        </div>
-
-        <div class="form-group">
-          <label>包含传输协议</label>
+          <label>传输协议</label>
           <div class="checkbox-group">
             <label class="checkbox-label">
-              <input type="checkbox" id="chk-xhttp" checked> XHTTP (stream-one，推荐省 CPU)
+              <input type="checkbox" id="chk-xhttp" checked> XHTTP
             </label>
             <label class="checkbox-label">
               <input type="checkbox" id="chk-ws" checked> WebSocket
@@ -468,23 +361,23 @@
           </div>
         </div>
 
-        <button type="submit" class="btn btn-primary" id="save-btn">保存并生成客户端分发 (/feed)</button>
+        <button type="submit" class="btn btn-primary" id="save-btn">保存并生成分发 (/feed)</button>
       </form>
 
-      <!-- 3. 分发链接展示区 -->
+      <!-- 分发链接展示区 -->
       <div id="feed-section" class="feed-box hidden">
-        <label>客户端一键拉取链接 (/feed)</label>
+        <label>拉取链接 (/feed)</label>
         <div class="feed-url-row">
           <input type="text" id="feed-url-input" class="feed-url-input" readonly>
-          <button type="button" class="btn btn-secondary btn-sm" id="copy-feed-btn">复制链接</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="copy-feed-btn">复制</button>
         </div>
       </div>
 
-      <!-- 4. 节点明细预览区 -->
+      <!-- 节点清单 -->
       <div id="preview-section" class="preview-box hidden">
         <div class="preview-title">
-          <span>包含的节点清单 (<span id="node-count">0</span>)</span>
-          <button type="button" class="btn btn-secondary btn-sm" id="copy-all-btn">复制全部链接</button>
+          <span>节点清单 (<span id="node-count">0</span>)</span>
+          <button type="button" class="btn btn-secondary btn-sm" id="copy-all-btn">复制全部</button>
         </div>
         <div id="nodes-list"></div>
       </div>
@@ -500,7 +393,6 @@
       const apiBase = pathname.endsWith('/admin') ? pathname + '/api' : '/admin/api';
       const isDirectGitHubPages = window.location.hostname.includes('github.io');
 
-      // DOM 元素
       const loginView = document.getElementById('login-view');
       const dashboardView = document.getElementById('dashboard-view');
       const loginForm = document.getElementById('login-form');
@@ -512,10 +404,8 @@
 
       const factHost = document.getElementById('fact-host');
       const factWsPath = document.getElementById('fact-wspath');
-      const factProtoAStatus = document.getElementById('fact-proto-a-status');
-      const factProtoBStatus = document.getElementById('fact-proto-b-status');
-      const copyUuidBtn = document.getElementById('copy-uuid-btn');
-      const copyTokenBtn = document.getElementById('copy-token-btn');
+      const factVless = document.getElementById('fact-vless');
+      const factTrojan = document.getElementById('fact-trojan');
 
       const distributionForm = document.getElementById('distribution-form');
       const cfgPrefix = document.getElementById('cfg-prefix');
@@ -533,7 +423,6 @@
       const copyAllBtn = document.getElementById('copy-all-btn');
       const toast = document.getElementById('toast');
 
-      // 服务端只读数据快照
       let serverFacts = {
         host: window.location.hostname,
         wsPath: '/relay',
@@ -548,7 +437,7 @@
       function showToast(msg) {
         toast.textContent = msg;
         toast.classList.add('show');
-        setTimeout(() => toast.classList.remove('show'), 2500);
+        setTimeout(() => toast.classList.remove('show'), 2000);
       }
 
       function toBase64Utf8(str) {
@@ -557,13 +446,6 @@
         }));
       }
 
-      function maskSecret(str) {
-        if (!str) return '未配置';
-        if (str.length <= 8) return str.slice(0, 2) + '****';
-        return str.slice(0, 4) + '****' + str.slice(-4);
-      }
-
-      // 实时预编译节点列表
       function compileNodes() {
         const host = serverFacts.host || window.location.hostname;
         const rawPath = serverFacts.wsPath || '/relay';
@@ -629,7 +511,7 @@
           copyBtn.className = 'btn btn-secondary btn-sm';
           copyBtn.textContent = '复制';
           copyBtn.onclick = () => {
-            navigator.clipboard.writeText(link).then(() => showToast('已复制单节点链接'));
+            navigator.clipboard.writeText(link).then(() => showToast('已复制'));
           };
 
           item.appendChild(text);
@@ -643,9 +525,7 @@
         const token = serverFacts.token || serverFacts.uuid || '';
         const port = window.location.port ? `:${window.location.port}` : '';
         const proto = window.location.protocol;
-        const feedUrl = `${proto}//${host}${port}/feed?token=${encodeURIComponent(token)}`;
-
-        feedUrlInput.value = feedUrl;
+        feedUrlInput.value = `${proto}//${host}${port}/feed?token=${encodeURIComponent(token)}`;
         feedSection.classList.remove('hidden');
       }
 
@@ -685,30 +565,18 @@
           if (!res.ok) return;
           const data = await res.json();
 
-          // 1. 填充服务端只读事实
           if (data.server) {
             serverFacts = Object.assign(serverFacts, data.server);
             factHost.textContent = serverFacts.host || window.location.hostname;
             factWsPath.textContent = serverFacts.wsPath || '/relay';
 
-            if (serverFacts.hasProtocolA) {
-              factProtoAStatus.innerHTML = `<span class="badge badge-success">已启用</span> <code>${maskSecret(serverFacts.uuid)}</code>`;
-              copyUuidBtn.disabled = false;
-            } else {
-              factProtoAStatus.innerHTML = `<span class="badge badge-secondary">未启用</span>`;
-              copyUuidBtn.disabled = true;
-            }
+            factVless.textContent = serverFacts.hasProtocolA ? '已开启' : '未配置';
+            factVless.style.color = serverFacts.hasProtocolA ? 'var(--success)' : 'var(--text-muted)';
 
-            if (serverFacts.hasProtocolB) {
-              factProtoBStatus.innerHTML = `<span class="badge badge-success">已启用</span> <code>${maskSecret(serverFacts.token)}</code>`;
-              copyTokenBtn.disabled = false;
-            } else {
-              factProtoBStatus.innerHTML = `<span class="badge badge-secondary">未启用</span>`;
-              copyTokenBtn.disabled = true;
-            }
+            factTrojan.textContent = serverFacts.hasProtocolB ? '已开启' : '未配置';
+            factTrojan.style.color = serverFacts.hasProtocolB ? 'var(--success)' : 'var(--text-muted)';
           }
 
-          // 2. 填充已有分发配置
           if (data.config) {
             const c = data.config;
             if (c.nodePrefix) cfgPrefix.value = c.nodePrefix;
@@ -720,16 +588,14 @@
           compileNodes();
           updateFeedUrl();
         } catch (e) {
-          console.error('加载配置失败', e);
+          console.error(e);
         }
       }
 
-      // 事件绑定
       loginForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         loginError.classList.add('hidden');
         loginBtn.disabled = true;
-        loginBtn.textContent = '登录中...';
 
         try {
           const res = await fetch(apiBase + '/login', {
@@ -742,17 +608,16 @@
             loginPassword.value = '';
             showDashboard();
             await loadStoredConfig();
-            showToast('登录成功');
+            showToast('已登录');
           } else {
-            loginError.textContent = data.error === 'invalid_credentials' ? '密码不正确' : '登录失败';
+            loginError.textContent = '密码错误';
             loginError.classList.remove('hidden');
           }
         } catch {
-          loginError.textContent = '网络错误，请确认当前访问的是 Worker 同源路径';
+          loginError.textContent = '连接失败';
           loginError.classList.remove('hidden');
         } finally {
           loginBtn.disabled = false;
-          loginBtn.textContent = '登 录';
         }
       });
 
@@ -761,19 +626,7 @@
           await fetch(apiBase + '/logout', { method: 'POST' });
         } catch {}
         showLogin();
-        showToast('已退出登录');
-      });
-
-      copyUuidBtn.addEventListener('click', () => {
-        if (serverFacts.uuid) {
-          navigator.clipboard.writeText(serverFacts.uuid).then(() => showToast('已复制 UUID 凭据'));
-        }
-      });
-
-      copyTokenBtn.addEventListener('click', () => {
-        if (serverFacts.token) {
-          navigator.clipboard.writeText(serverFacts.token).then(() => showToast('已复制 TOKEN 口令'));
-        }
+        showToast('已退出');
       });
 
       [cfgPrefix, cfgPreferred, chkXhttp, chkWs].forEach(el => {
@@ -785,12 +638,11 @@
         e.preventDefault();
         const nodes = compileNodes();
         if (nodes.length === 0) {
-          showToast('服务端未启用任何协议凭据，无法生成节点');
+          showToast('服务端未启用任何协议凭据');
           return;
         }
 
         saveBtn.disabled = true;
-        saveBtn.textContent = '保存中...';
 
         const base64Content = toBase64Utf8(nodes.join('\n'));
         const payload = {
@@ -814,25 +666,24 @@
           const data = await res.json();
           if (res.ok && data.ok) {
             updateFeedUrl();
-            showToast('已保存到 KV，客户端拉取已就绪');
+            showToast('分发已更新');
           } else {
-            showToast('保存失败: ' + (data.error || '未知错误'));
+            showToast('保存失败: ' + (data.error || ''));
           }
         } catch {
-          showToast('保存请求失败');
+          showToast('网络错误');
         } finally {
           saveBtn.disabled = false;
-          saveBtn.textContent = '保存并生成客户端分发 (/feed)';
         }
       });
 
       copyFeedBtn.addEventListener('click', () => {
-        navigator.clipboard.writeText(feedUrlInput.value).then(() => showToast('已复制 /feed 拉取链接'));
+        navigator.clipboard.writeText(feedUrlInput.value).then(() => showToast('已复制'));
       });
 
       copyAllBtn.addEventListener('click', () => {
         if (currentGeneratedNodes.length > 0) {
-          navigator.clipboard.writeText(currentGeneratedNodes.join('\n')).then(() => showToast('已复制全部明文链接'));
+          navigator.clipboard.writeText(currentGeneratedNodes.join('\n')).then(() => showToast('已复制全部'));
         }
       });
 
