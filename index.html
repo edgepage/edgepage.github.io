@@ -346,12 +346,12 @@
       <form id="distribution-form">
         <div class="form-group">
           <label for="cfg-prefix">节点前缀</label>
-          <input type="text" id="cfg-prefix" value="EdgeRelay" required>
+          <input type="text" id="cfg-prefix" value="" placeholder="可选前缀，如 ER">
         </div>
 
         <div class="form-group">
           <label for="cfg-preferred">优选 IP</label>
-          <textarea id="cfg-preferred" placeholder="每行一个 IP（留空仅使用域名）"></textarea>
+          <textarea id="cfg-preferred" placeholder="每行一个 IP 或域名，支持 #节点名称（如 104.16.1.1#节点名称），留空仅使用域名"></textarea>
         </div>
 
         <div class="form-group">
@@ -454,36 +454,61 @@
         const host = serverFacts.host || window.location.hostname;
         const rawPath = serverFacts.wsPath || '/relay';
         const wsPath = rawPath.startsWith('/') ? rawPath : '/' + rawPath;
-        const prefix = cfgPrefix.value.trim() || 'EdgeRelay';
+        const prefix = cfgPrefix.value.trim();
 
         const useXhttp = chkXhttp.checked;
         const useWs = chkWs.checked;
 
-        const rawIps = cfgPreferred.value.split('\n').map(s => s.trim()).filter(Boolean);
-        const targetIps = rawIps.length > 0 ? rawIps : [host];
+        const rawLines = cfgPreferred.value.split('\n').map(s => s.trim()).filter(Boolean);
+        const entries = rawLines.length > 0
+          ? rawLines.map(line => {
+              const hashIdx = line.indexOf('#');
+              if (hashIdx !== -1) {
+                return {
+                  address: line.slice(0, hashIdx).trim(),
+                  name: line.slice(hashIdx + 1).trim()
+                };
+              }
+              return { address: line, name: '' };
+            }).filter(e => e.address)
+          : [{ address: host, name: '' }];
 
         const nodes = [];
         const encodedXhttpPath = encodeURIComponent(wsPath);
         const encodedWsPath = encodeURIComponent(wsPath + '?ed=2048');
 
-        targetIps.forEach((ip, idx) => {
-          const ipTag = rawIps.length > 0 ? `-${idx + 1}` : '';
+        entries.forEach((entry, idx) => {
+          const ip = entry.address;
+          const customName = entry.name;
+
+          function makeNodeTag(proto, type) {
+            const protoTag = `${proto}-${type}`;
+            if (customName) {
+              const base = prefix ? `${prefix}-${customName}` : customName;
+              return `${base}-${protoTag}`;
+            }
+            const indexSuffix = entries.length > 1 ? `-${idx + 1}` : '';
+            if (prefix) {
+              return `${prefix}-${protoTag}${indexSuffix}`;
+            }
+            return `${protoTag}${indexSuffix}`;
+          }
 
           if (serverFacts.hasProtocolA && serverFacts.uuid) {
             if (useXhttp) {
-              nodes.push(`vless://${serverFacts.uuid}@${ip}:443?encryption=none&security=tls&sni=${host}&type=xhttp&mode=stream-one&host=${host}&path=${encodedXhttpPath}#${prefix}-VLESS-XHTTP${ipTag}`);
+              nodes.push(`vless://${serverFacts.uuid}@${ip}:443?encryption=none&security=tls&sni=${host}&type=xhttp&mode=stream-one&host=${host}&path=${encodedXhttpPath}#${makeNodeTag('VLESS', 'XHTTP')}`);
             }
             if (useWs) {
-              nodes.push(`vless://${serverFacts.uuid}@${ip}:443?encryption=none&security=tls&sni=${host}&type=ws&host=${host}&path=${encodedWsPath}#${prefix}-VLESS-WS${ipTag}`);
+              nodes.push(`vless://${serverFacts.uuid}@${ip}:443?encryption=none&security=tls&sni=${host}&type=ws&host=${host}&path=${encodedWsPath}#${makeNodeTag('VLESS', 'WS')}`);
             }
           }
 
           if (serverFacts.hasProtocolB && serverFacts.token) {
             if (useXhttp) {
-              nodes.push(`trojan://${serverFacts.token}@${ip}:443?security=tls&sni=${host}&type=xhttp&mode=stream-one&host=${host}&path=${encodedXhttpPath}#${prefix}-Trojan-XHTTP${ipTag}`);
+              nodes.push(`trojan://${serverFacts.token}@${ip}:443?security=tls&sni=${host}&type=xhttp&mode=stream-one&host=${host}&path=${encodedXhttpPath}#${makeNodeTag('Trojan', 'XHTTP')}`);
             }
             if (useWs) {
-              nodes.push(`trojan://${serverFacts.token}@${ip}:443?security=tls&sni=${host}&type=ws&host=${host}&path=${encodedWsPath}#${prefix}-Trojan-WS${ipTag}`);
+              nodes.push(`trojan://${serverFacts.token}@${ip}:443?security=tls&sni=${host}&type=ws&host=${host}&path=${encodedWsPath}#${makeNodeTag('Trojan', 'WS')}`);
             }
           }
         });
@@ -553,7 +578,7 @@
 
           if (data.config) {
             const c = data.config;
-            if (c.nodePrefix) cfgPrefix.value = c.nodePrefix;
+            if (typeof c.nodePrefix === 'string') cfgPrefix.value = c.nodePrefix;
             if (Array.isArray(c.preferredIps)) cfgPreferred.value = c.preferredIps.join('\n');
             if (typeof c.useXhttp === 'boolean') chkXhttp.checked = c.useXhttp;
             if (typeof c.useWs === 'boolean') chkWs.checked = c.useWs;
