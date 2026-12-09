@@ -1,5 +1,6 @@
 import { parsePreferredLines } from "./address.js";
 import { buildFeedUrl, compileNodes, filterNodes } from "./compiler.js";
+import { summarizeUsage } from "./usage.js";
 
 export const MAX_CONFIG_JSON_BYTES = 131072;
 export const MAX_FEED_PAYLOAD_BYTES = 524288;
@@ -79,6 +80,7 @@ function deriveState(base) {
     compiled.nodes.length > 0 &&
     !payloadTooLarge;
   const feedUrl = buildFeedUrl(base.origin, base.server.feedToken);
+  const usageSummary = summarizeUsage(base.usage.data, base.usage.updatedAt ?? 0);
 
   return Object.freeze({
     ...base,
@@ -92,7 +94,8 @@ function deriveState(base) {
     payloadLimits,
     payloadTooLarge,
     canSave,
-    feedUrl
+    feedUrl,
+    usageSummary
   });
 }
 
@@ -110,6 +113,7 @@ export function createInitialState({ isStandalonePages = false, origin = "" } = 
       feedToken: "",
       hasProtocolA: false,
       hasProtocolB: false,
+      hasUsage: false,
       configOk: true,
       configError: null,
       relays: Object.freeze([])
@@ -123,6 +127,7 @@ export function createInitialState({ isStandalonePages = false, origin = "" } = 
     configError: null,
     lastSavedAt: null,
     diag: Object.freeze({ loading: false, result: null, error: null }),
+    usage: Object.freeze({ loading: false, data: null, error: null, updatedAt: null }),
     qrTarget: null,
     toast: null
   });
@@ -166,7 +171,8 @@ export function reduceState(state, command) {
         configLoaded: false,
         configError: null,
         qrTarget: null,
-        diag: Object.freeze({ loading: false, result: null, error: null })
+        diag: Object.freeze({ loading: false, result: null, error: null }),
+        usage: Object.freeze({ loading: false, data: null, error: null, updatedAt: null })
       });
 
     case "CONFIG_LOADED": {
@@ -178,6 +184,7 @@ export function reduceState(state, command) {
         feedToken: command.server?.feedToken || "",
         hasProtocolA: Boolean(command.server?.hasProtocolA),
         hasProtocolB: Boolean(command.server?.hasProtocolB),
+        hasUsage: Boolean(command.server?.hasUsage),
         configOk: command.server?.configOk !== false,
         configError: command.server?.configError || null,
         relays: Object.freeze(Array.isArray(command.server?.relays) ? command.server.relays : [])
@@ -268,6 +275,39 @@ export function reduceState(state, command) {
       return deriveState({
         ...state,
         diag: Object.freeze({ loading: false, result: state.diag.result, error: command.error || "Diagnostics failed" })
+      });
+
+    case "USAGE_STARTED":
+      return deriveState({
+        ...state,
+        usage: Object.freeze({
+          loading: true,
+          data: state.usage.data,
+          error: null,
+          updatedAt: state.usage.updatedAt
+        })
+      });
+
+    case "USAGE_SUCCEEDED":
+      return deriveState({
+        ...state,
+        usage: Object.freeze({
+          loading: false,
+          data: command.data || null,
+          error: null,
+          updatedAt: typeof command.nowMs === "number" ? command.nowMs : state.usage.updatedAt
+        })
+      });
+
+    case "USAGE_FAILED":
+      return deriveState({
+        ...state,
+        usage: Object.freeze({
+          loading: false,
+          data: state.usage.data,
+          error: command.error || "Failed to load usage",
+          updatedAt: state.usage.updatedAt
+        })
       });
 
     case "QR_SELECTED":

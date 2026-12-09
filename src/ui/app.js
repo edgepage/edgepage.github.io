@@ -58,6 +58,26 @@ const dom = {
   visibleCount: document.getElementById("visible-count"),
   rawNodesView: document.getElementById("raw-nodes-view"),
   payloadMeter: document.getElementById("payload-meter"),
+  usagePanel: document.getElementById("usage-panel"),
+  usageStatus: document.getElementById("usage-status"),
+  usageReset: document.getElementById("usage-reset"),
+  usageRefreshBtn: document.getElementById("usage-refresh-btn"),
+  usageError: document.getElementById("usage-error"),
+  usageGrid: document.getElementById("usage-grid"),
+  usagePct: document.getElementById("usage-pct"),
+  usageTotal: document.getElementById("usage-total"),
+  usageMax: document.getElementById("usage-max"),
+  usageBarW: document.getElementById("usage-bar-w"),
+  usageBarP: document.getElementById("usage-bar-p"),
+  usageWShare: document.getElementById("usage-w-share"),
+  usageWorkers: document.getElementById("usage-workers"),
+  usageWPct: document.getElementById("usage-w-pct"),
+  usagePShare: document.getElementById("usage-p-share"),
+  usagePages: document.getElementById("usage-pages"),
+  usagePPct: document.getElementById("usage-p-pct"),
+  usageErrRate: document.getElementById("usage-err-rate"),
+  usageErrors: document.getElementById("usage-errors"),
+  usageRemaining: document.getElementById("usage-remaining"),
   qrModal: document.getElementById("qr-modal"),
   qrTitle: document.getElementById("qr-title"),
   qrSvgHost: document.getElementById("qr-svg-host"),
@@ -86,6 +106,7 @@ let toastSeq = 0;
 let toastTimer = null;
 let inputTimer = null;
 let lastRenderedDiag = null;
+let lastRenderedUsageKey = null;
 let lastRenderedRawText = null;
 let lastRenderedQrUri = null;
 
@@ -139,6 +160,77 @@ function syncInput(el, value) {
 
 function formatKiB(bytes) {
   return `${(bytes / 1024).toFixed(1)} KiB`;
+}
+
+function formatNum(value) {
+  return Number(value).toLocaleString("en-US");
+}
+
+function formatResetLabel(summary) {
+  const mins = Math.max(0, Math.round(summary.resetInMs / 60000));
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  const localTime = new Date(summary.resetTimeMs).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  });
+  return `Resets in ${h}h ${m}m (${localTime} local)`;
+}
+
+function renderUsage(snapshot) {
+  const hasUsage = snapshot.server.hasUsage;
+  const usage = snapshot.usage;
+  const summary = snapshot.usageSummary;
+  if (lastRenderedUsageKey === usage && Boolean(hasUsage) === !dom.usagePanel.classList.contains("hidden")) {
+    return;
+  }
+  lastRenderedUsageKey = usage;
+
+  setVisible(dom.usagePanel, hasUsage);
+  if (!hasUsage) return;
+
+  dom.usageRefreshBtn.disabled = usage.loading;
+  dom.usageRefreshBtn.textContent = usage.loading ? "Refreshing…" : "Refresh";
+
+  setVisible(dom.usageError, Boolean(usage.error));
+  dom.usageError.textContent = usage.error || "";
+  setVisible(dom.usageGrid, Boolean(summary) || usage.loading);
+
+  if (!summary) {
+    dom.usageStatus.textContent = usage.loading ? "Loading…" : "Unavailable";
+    dom.usageStatus.className = usage.error ? "status-chip is-err" : "status-chip";
+    dom.usageReset.textContent = "";
+    return;
+  }
+
+  dom.usageStatus.textContent = summary.statusLabel;
+  dom.usageStatus.className =
+    summary.tier === "danger"
+      ? "status-chip is-err"
+      : summary.tier === "warn"
+        ? "status-chip is-warn"
+        : "status-chip is-ok";
+  dom.usageReset.textContent = formatResetLabel(summary);
+
+  dom.usagePct.textContent = `${summary.usedPct.toFixed(1)}%`;
+  dom.usageTotal.textContent = formatNum(summary.total);
+  dom.usageMax.textContent = `/ ${formatNum(summary.max)}`;
+  dom.usageBarW.style.width = `${summary.workersPct.toFixed(2)}%`;
+  dom.usageBarP.style.width = `${summary.pagesPct.toFixed(2)}%`;
+
+  dom.usageWShare.textContent = `${summary.workersShare.toFixed(1)}% share`;
+  dom.usageWorkers.textContent = formatNum(summary.workers);
+  dom.usageWPct.textContent = `${summary.workersPct.toFixed(2)}% of quota`;
+
+  dom.usagePShare.textContent = `${summary.pagesShare.toFixed(1)}% share`;
+  dom.usagePages.textContent = formatNum(summary.pages);
+  dom.usagePPct.textContent = `${summary.pagesPct.toFixed(2)}% of quota`;
+
+  dom.usageErrRate.textContent = `${summary.errorRate.toFixed(2)}% rate`;
+  dom.usageErrors.textContent = formatNum(summary.errors);
+  dom.usageErrors.className = summary.errors > 0 ? "quota-num is-err" : "quota-num";
+  dom.usageRemaining.textContent = `${formatNum(summary.remaining)} left`;
 }
 
 function flushPendingTextInputs() {
@@ -355,11 +447,31 @@ function render(snapshot) {
 
   if (snapshot.auth !== "authenticated") return;
 
+  renderUsage(snapshot);
   renderRuntime(snapshot);
   renderDiag(snapshot.diag);
   renderForm(snapshot);
   renderDistribution(snapshot);
   renderQrModal(snapshot.qrTarget);
+}
+
+async function fetchUsage(refresh = false) {
+  store.dispatch({ type: "USAGE_STARTED" });
+  const res = await requestJson(refresh ? "/usage?refresh=1" : "/usage");
+  if (!res.ok) {
+    store.dispatch({
+      type: "USAGE_FAILED",
+      error: res.networkError
+        ? "Network error loading usage"
+        : `Usage unavailable (${res.data?.detail || `HTTP ${res.status}`})`
+    });
+    return;
+  }
+  store.dispatch({
+    type: "USAGE_SUCCEEDED",
+    data: res.data,
+    nowMs: Date.now()
+  });
 }
 
 async function fetchConfig() {
@@ -376,6 +488,9 @@ async function fetchConfig() {
     server: res.data.server,
     config: res.data.config
   });
+  if (res.data.server?.hasUsage) {
+    void fetchUsage(false);
+  }
 }
 
 async function bootstrap() {
@@ -434,6 +549,10 @@ dom.diagBtn.addEventListener("click", async () => {
     return;
   }
   store.dispatch({ type: "DIAG_SUCCEEDED", result: res.data });
+});
+
+dom.usageRefreshBtn.addEventListener("click", () => {
+  void fetchUsage(true);
 });
 
 for (const [, el] of TEXT_FIELDS) {

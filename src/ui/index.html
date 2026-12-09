@@ -69,7 +69,81 @@
     </header>
 
     <main class="main">
-      <div class="container workspace">
+      <div class="container stack">
+        <section id="usage-panel" class="tray hidden" aria-label="Daily Quota">
+          <div class="tray-head">
+            <div class="row">
+              <span>Daily Quota</span>
+              <span id="usage-status" class="status-chip">-</span>
+            </div>
+            <div class="row">
+              <span id="usage-reset" class="muted"></span>
+              <button type="button" class="btn btn-secondary btn-xs" id="usage-refresh-btn">Refresh</button>
+            </div>
+          </div>
+          <div class="tray-body">
+            <div id="usage-error" class="banner banner-danger diag-banner hidden" role="alert"></div>
+            <div id="usage-grid" class="quota-grid">
+              <div class="quota-cell">
+                <div class="quota-top">
+                  <span class="muted">Quota</span>
+                  <span id="usage-pct" class="muted mono">-</span>
+                </div>
+                <div class="quota-fig">
+                  <strong id="usage-total" class="quota-num">-</strong>
+                  <span id="usage-max" class="muted mono"></span>
+                </div>
+                <div class="quota-track" aria-hidden="true">
+                  <span id="usage-bar-w" class="quota-seg is-w"></span>
+                  <span id="usage-bar-p" class="quota-seg is-p"></span>
+                </div>
+              </div>
+
+              <div class="quota-cell">
+                <div class="quota-top">
+                  <span class="muted">Workers</span>
+                  <span id="usage-w-share" class="muted mono">-</span>
+                </div>
+                <div class="quota-fig">
+                  <strong id="usage-workers" class="quota-num">-</strong>
+                </div>
+                <div class="quota-sub">
+                  <span class="quota-dot is-w"></span>
+                  <span id="usage-w-pct" class="muted mono">-</span>
+                </div>
+              </div>
+
+              <div class="quota-cell">
+                <div class="quota-top">
+                  <span class="muted">Pages</span>
+                  <span id="usage-p-share" class="muted mono">-</span>
+                </div>
+                <div class="quota-fig">
+                  <strong id="usage-pages" class="quota-num">-</strong>
+                </div>
+                <div class="quota-sub">
+                  <span class="quota-dot is-p"></span>
+                  <span id="usage-p-pct" class="muted mono">-</span>
+                </div>
+              </div>
+
+              <div class="quota-cell">
+                <div class="quota-top">
+                  <span class="muted">Errors</span>
+                  <span id="usage-err-rate" class="muted mono">-</span>
+                </div>
+                <div class="quota-fig">
+                  <strong id="usage-errors" class="quota-num">-</strong>
+                </div>
+                <div class="quota-sub">
+                  <span id="usage-remaining" class="muted mono">-</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div class="workspace">
         <div class="stack">
           <div id="server-alert" class="banner banner-danger hidden" role="alert"></div>
 
@@ -189,6 +263,7 @@
             </div>
           </div>
         </section>
+        </div>
       </div>
     </main>
 

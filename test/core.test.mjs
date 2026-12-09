@@ -9,6 +9,7 @@ import {
   createStore,
   MAX_FEED_PAYLOAD_BYTES
 } from "../src/core/state.js";
+import { summarizeUsage } from "../src/core/usage.js";
 
 test("parseEndpointSpec handles IPv4, domains, ports, bracketed and bare IPv6", () => {
   assert.deepEqual(parseEndpointSpec("104.16.1.1"), {
@@ -212,4 +213,56 @@ test("store derives visiblePlainText for filters and enforces backend payload li
   const cfg = buildSaveConfig(snap.form);
   assert.equal(cfg.preferredIps.length, 700);
   assert.equal(cfg.nodePrefix, "ER");
+});
+
+test("summarizeUsage and store usage transitions compute quota percentages, tiers, and reset window", () => {
+  assert.equal(summarizeUsage(null, 0), null);
+  assert.equal(summarizeUsage({ configured: false }, 0), null);
+
+  const nowMs = Date.UTC(2026, 11, 9, 8, 0, 0);
+  const summary = summarizeUsage(
+    {
+      configured: true,
+      workers: 9670,
+      pages: 10900,
+      errors: 12,
+      total: 20570,
+      max: 100000,
+      resetAt: "2026-12-10T00:00:00.000Z"
+    },
+    nowMs
+  );
+  assert.equal(summary.remaining, 79430);
+  assert.equal(summary.tier, "ok");
+  assert.equal(summary.statusLabel, "Healthy");
+  assert.equal(summary.resetInMs, 16 * 3600 * 1000);
+  assert.ok(Math.abs(summary.usedPct - 20.57) < 0.001);
+  assert.ok(Math.abs(summary.errorRate - (12 / 9670) * 100) < 0.001);
+
+  const warn = summarizeUsage({ configured: true, workers: 75000, pages: 0, max: 100000 }, nowMs);
+  assert.equal(warn.tier, "warn");
+  assert.equal(warn.statusLabel, "Elevated");
+
+  const danger = summarizeUsage({ configured: true, workers: 95000, pages: 5000, max: 100000 }, nowMs);
+  assert.equal(danger.tier, "danger");
+  assert.equal(danger.statusLabel, "Near limit");
+  assert.equal(danger.remaining, 0);
+
+  const store = createStore(createInitialState({ origin: "https://relay.example" }));
+  store.dispatch({
+    type: "CONFIG_LOADED",
+    server: { host: "relay.example", hasProtocolA: true, uuid: "u", hasUsage: true },
+    config: null
+  });
+  assert.equal(store.getSnapshot().server.hasUsage, true);
+  store.dispatch({ type: "USAGE_STARTED" });
+  assert.equal(store.getSnapshot().usage.loading, true);
+  const snap = store.dispatch({
+    type: "USAGE_SUCCEEDED",
+    data: { configured: true, workers: 1200, pages: 300, errors: 0, total: 1500, max: 100000 },
+    nowMs
+  });
+  assert.equal(snap.usage.loading, false);
+  assert.equal(snap.usageSummary.total, 1500);
+  assert.equal(snap.usageSummary.remaining, 98500);
 });
