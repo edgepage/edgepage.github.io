@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>EdgePage 控制面板</title>
+  <title>EdgePage 节点分发中心</title>
   <style>
     :root {
       --bg: #0b0f19;
@@ -60,17 +60,17 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 24px;
-      padding-bottom: 16px;
+      margin-bottom: 20px;
+      padding-bottom: 14px;
       border-bottom: 1px solid var(--card-border);
     }
 
     .header-title {
-      font-size: 1.25rem;
+      font-size: 1.2rem;
       font-weight: 700;
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 10px;
     }
 
     .badge {
@@ -82,6 +82,74 @@
       background: rgba(59, 130, 246, 0.15);
       color: var(--primary);
       border: 1px solid rgba(59, 130, 246, 0.3);
+    }
+
+    .badge-success {
+      background: rgba(16, 185, 129, 0.15);
+      color: var(--success);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+    }
+
+    .badge-secondary {
+      background: rgba(156, 163, 175, 0.15);
+      color: var(--text-muted);
+      border: 1px solid rgba(156, 163, 175, 0.2);
+    }
+
+    /* 只读凭据信息面板 */
+    .server-facts-box {
+      background: rgba(17, 24, 39, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      border-radius: 8px;
+      padding: 16px;
+      margin-bottom: 20px;
+    }
+
+    .section-title {
+      font-size: 0.85rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .facts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 12px;
+    }
+
+    .fact-item {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .fact-label {
+      font-size: 0.75rem;
+      color: #6b7280;
+    }
+
+    .fact-value {
+      font-size: 0.85rem;
+      font-family: monospace;
+      color: #e5e7eb;
+      background: #0d1322;
+      padding: 6px 10px;
+      border-radius: 4px;
+      border: 1px solid #1f293d;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      word-break: break-all;
+    }
+
+    .fact-value code {
+      font-family: inherit;
     }
 
     .form-group {
@@ -100,11 +168,6 @@
       font-size: 0.75rem;
       color: #6b7280;
       margin-left: 6px;
-    }
-
-    .input-row {
-      display: flex;
-      gap: 8px;
     }
 
     input, textarea {
@@ -126,9 +189,28 @@
 
     textarea {
       resize: vertical;
-      min-height: 80px;
+      min-height: 90px;
       font-family: monospace;
       font-size: 0.85rem;
+    }
+
+    .checkbox-group {
+      display: flex;
+      gap: 16px;
+      margin-top: 8px;
+    }
+
+    .checkbox-label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.85rem;
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .checkbox-label input {
+      width: auto;
     }
 
     .btn {
@@ -167,8 +249,8 @@
     }
 
     .btn-sm {
-      padding: 6px 12px;
-      font-size: 0.8rem;
+      padding: 5px 10px;
+      font-size: 0.75rem;
     }
 
     .btn-danger {
@@ -197,12 +279,6 @@
       color: #93c5fd;
     }
 
-    .notice-warning {
-      background: rgba(245, 158, 11, 0.1);
-      border: 1px solid rgba(245, 158, 11, 0.2);
-      color: #fcd34d;
-    }
-
     .notice-danger {
       background: rgba(239, 68, 68, 0.1);
       border: 1px solid rgba(239, 68, 68, 0.2);
@@ -214,7 +290,7 @@
       border: 1px solid #1f2937;
       border-radius: 6px;
       padding: 14px;
-      margin-top: 14px;
+      margin-top: 18px;
     }
 
     .feed-url-row {
@@ -249,15 +325,15 @@
       background: #111827;
       border: 1px solid #1f2937;
       border-radius: 6px;
-      padding: 10px 12px;
+      padding: 8px 12px;
       margin-bottom: 8px;
       font-family: monospace;
-      font-size: 0.8rem;
+      font-size: 0.78rem;
       word-break: break-all;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
     }
 
     .node-text {
@@ -295,18 +371,6 @@
     .hidden {
       display: none !important;
     }
-
-    .grid-2 {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 12px;
-    }
-
-    @media (max-width: 640px) {
-      .grid-2 {
-        grid-template-columns: 1fr;
-      }
-    }
   </style>
 </head>
 <body>
@@ -318,7 +382,7 @@
         <div class="header-title">
           <span>EdgePage 控制面板</span>
         </div>
-        <span class="badge">MVP</span>
+        <span class="badge">同源网关</span>
       </div>
       <div id="login-error" class="notice notice-danger hidden"></div>
       <div id="github-pages-tip" class="notice notice-info hidden">
@@ -339,50 +403,75 @@
     <div class="card">
       <div class="header">
         <div class="header-title">
-          <span>EdgePage 节点管理</span>
-          <span class="badge" id="host-badge">同源已连接</span>
+          <span>EdgePage 节点分发中心</span>
+          <span class="badge badge-success">同源已连接</span>
         </div>
         <button type="button" class="btn btn-danger btn-sm" id="logout-btn">退出</button>
       </div>
 
-      <div class="notice notice-info">
-        修改参数后点击“保存并生成分发”，配置将存入 Worker KV，客户端通过 <code>/feed</code> 实时拉取。
+      <!-- 1. 服务端只读凭据事实（只展示，不可随意更改以防失效） -->
+      <div class="server-facts-box">
+        <div class="section-title">
+          <span>🔒 中继服务事实（由 Worker 环境变量严格锁定）</span>
+        </div>
+        <div class="facts-grid">
+          <div class="fact-item">
+            <span class="fact-label">Worker 域名 (Host / SNI)</span>
+            <div class="fact-value"><code id="fact-host">加载中...</code></div>
+          </div>
+          <div class="fact-item">
+            <span class="fact-label">接入路径 (WS_PATH)</span>
+            <div class="fact-value"><code id="fact-wspath">加载中...</code></div>
+          </div>
+          <div class="fact-item">
+            <span class="fact-label">Protocol A 状态 (VLESS)</span>
+            <div class="fact-value">
+              <span id="fact-proto-a-status">检测中...</span>
+              <button type="button" class="btn btn-secondary btn-sm" id="copy-uuid-btn">复制</button>
+            </div>
+          </div>
+          <div class="fact-item">
+            <span class="fact-label">Protocol B 状态 (Trojan)</span>
+            <div class="fact-value">
+              <span id="fact-proto-b-status">检测中...</span>
+              <button type="button" class="btn btn-secondary btn-sm" id="copy-token-btn">复制</button>
+            </div>
+          </div>
+        </div>
       </div>
 
-      <form id="config-form">
-        <div class="grid-2">
-          <div class="form-group">
-            <label for="cfg-host">Worker 绑定域名 (SNI / Host)<span class="label-hint">*必填</span></label>
-            <input type="text" id="cfg-host" placeholder="例如 relay.example.com" required>
-          </div>
-          <div class="form-group">
-            <label for="cfg-wspath">接入路径 (WS_PATH)<span class="label-hint">默认 /relay</span></label>
-            <input type="text" id="cfg-wspath" placeholder="/relay" value="/relay">
-          </div>
+      <!-- 2. 分发与优化配置（前端核心业务：优选 IP 与分发包装） -->
+      <form id="distribution-form">
+        <div class="section-title">
+          <span>⚙️ 分发与优化设置</span>
         </div>
 
         <div class="form-group">
-          <label for="cfg-uuid">Protocol A 凭据 (UUID)<span class="label-hint">启用 Protocol A</span></label>
-          <div class="input-row">
-            <input type="text" id="cfg-uuid" placeholder="00000000-0000-0000-0000-000000000000">
-            <button type="button" class="btn btn-secondary btn-sm" id="gen-uuid-btn">随机生成</button>
+          <label for="cfg-prefix">节点备注前缀<span class="label-hint">用于客户端显示的节点名称</span></label>
+          <input type="text" id="cfg-prefix" placeholder="例如 EdgeRelay 或 香港优选" value="EdgeRelay">
+        </div>
+
+        <div class="form-group">
+          <label for="cfg-preferred">优选 IP 列表 (可选)<span class="label-hint">每行一个 IP，自动为每个 IP 生成专属直连节点</span></label>
+          <textarea id="cfg-preferred" placeholder="留空仅生成 Worker 域名默认节点&#10;104.16.0.1&#10;104.17.0.1"></textarea>
+        </div>
+
+        <div class="form-group">
+          <label>包含传输协议</label>
+          <div class="checkbox-group">
+            <label class="checkbox-label">
+              <input type="checkbox" id="chk-xhttp" checked> XHTTP (stream-one，推荐省 CPU)
+            </label>
+            <label class="checkbox-label">
+              <input type="checkbox" id="chk-ws" checked> WebSocket
+            </label>
           </div>
         </div>
 
-        <div class="form-group">
-          <label for="cfg-token">Protocol B 口令 (TOKEN)<span class="label-hint">启用 Protocol B</span></label>
-          <input type="text" id="cfg-token" placeholder="输入口令密钥">
-        </div>
-
-        <div class="form-group">
-          <label for="cfg-preferred">优选 IP 列表 (可选)<span class="label-hint">每行一个 IP，自动批量扩展节点</span></label>
-          <textarea id="cfg-preferred" placeholder="留空默认仅使用 Worker 域名直连&#10;104.16.0.1&#10;104.17.0.1"></textarea>
-        </div>
-
-        <button type="submit" class="btn btn-primary" id="save-btn">保存并生成分发</button>
+        <button type="submit" class="btn btn-primary" id="save-btn">保存并生成客户端分发 (/feed)</button>
       </form>
 
-      <!-- 分发链接展示区 -->
+      <!-- 3. 分发链接展示区 -->
       <div id="feed-section" class="feed-box hidden">
         <label>客户端一键拉取链接 (/feed)</label>
         <div class="feed-url-row">
@@ -391,10 +480,10 @@
         </div>
       </div>
 
-      <!-- 节点预览区 -->
+      <!-- 4. 节点明细预览区 -->
       <div id="preview-section" class="preview-box hidden">
         <div class="preview-title">
-          <span>包含的节点列表 (<span id="node-count">0</span>)</span>
+          <span>包含的节点清单 (<span id="node-count">0</span>)</span>
           <button type="button" class="btn btn-secondary btn-sm" id="copy-all-btn">复制全部链接</button>
         </div>
         <div id="nodes-list"></div>
@@ -407,7 +496,6 @@
 
   <script>
     (function() {
-      // 动态确定 API 基础前缀
       const pathname = window.location.pathname.replace(/\/+$/, '') || '';
       const apiBase = pathname.endsWith('/admin') ? pathname + '/api' : '/admin/api';
       const isDirectGitHubPages = window.location.hostname.includes('github.io');
@@ -422,13 +510,18 @@
       const githubPagesTip = document.getElementById('github-pages-tip');
       const logoutBtn = document.getElementById('logout-btn');
 
-      const configForm = document.getElementById('config-form');
-      const cfgHost = document.getElementById('cfg-host');
-      const cfgWsPath = document.getElementById('cfg-wspath');
-      const cfgUuid = document.getElementById('cfg-uuid');
-      const cfgToken = document.getElementById('cfg-token');
+      const factHost = document.getElementById('fact-host');
+      const factWsPath = document.getElementById('fact-wspath');
+      const factProtoAStatus = document.getElementById('fact-proto-a-status');
+      const factProtoBStatus = document.getElementById('fact-proto-b-status');
+      const copyUuidBtn = document.getElementById('copy-uuid-btn');
+      const copyTokenBtn = document.getElementById('copy-token-btn');
+
+      const distributionForm = document.getElementById('distribution-form');
+      const cfgPrefix = document.getElementById('cfg-prefix');
       const cfgPreferred = document.getElementById('cfg-preferred');
-      const genUuidBtn = document.getElementById('gen-uuid-btn');
+      const chkXhttp = document.getElementById('chk-xhttp');
+      const chkWs = document.getElementById('chk-ws');
       const saveBtn = document.getElementById('save-btn');
 
       const feedSection = document.getElementById('feed-section');
@@ -439,6 +532,16 @@
       const nodesList = document.getElementById('nodes-list');
       const copyAllBtn = document.getElementById('copy-all-btn');
       const toast = document.getElementById('toast');
+
+      // 服务端只读数据快照
+      let serverFacts = {
+        host: window.location.hostname,
+        wsPath: '/relay',
+        uuid: '',
+        token: '',
+        hasProtocolA: false,
+        hasProtocolB: false
+      };
 
       let currentGeneratedNodes = [];
 
@@ -454,21 +557,21 @@
         }));
       }
 
-      function generateUUID() {
-        if (crypto.randomUUID) return crypto.randomUUID();
-        return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
-          const r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
-          return v.toString(16);
-        });
+      function maskSecret(str) {
+        if (!str) return '未配置';
+        if (str.length <= 8) return str.slice(0, 2) + '****';
+        return str.slice(0, 4) + '****' + str.slice(-4);
       }
 
-      // 实时计算客户端节点链接列表
+      // 实时预编译节点列表
       function compileNodes() {
-        const host = cfgHost.value.trim() || window.location.hostname;
-        const rawPath = cfgWsPath.value.trim() || '/relay';
+        const host = serverFacts.host || window.location.hostname;
+        const rawPath = serverFacts.wsPath || '/relay';
         const wsPath = rawPath.startsWith('/') ? rawPath : '/' + rawPath;
-        const uuid = cfgUuid.value.trim();
-        const token = cfgToken.value.trim();
+        const prefix = cfgPrefix.value.trim() || 'EdgeRelay';
+
+        const useXhttp = chkXhttp.checked;
+        const useWs = chkWs.checked;
 
         const rawIps = cfgPreferred.value.split('\n').map(s => s.trim()).filter(Boolean);
         const targetIps = rawIps.length > 0 ? rawIps : [host];
@@ -478,20 +581,24 @@
         const encodedWsPath = encodeURIComponent(wsPath + '?ed=2048');
 
         targetIps.forEach((ip, idx) => {
-          const ipLabel = rawIps.length > 0 ? `-${idx + 1}` : '';
+          const ipTag = rawIps.length > 0 ? `-${idx + 1}` : '';
 
-          if (uuid) {
-            // Protocol A XHTTP stream-one
-            nodes.push(`vless://${uuid}@${ip}:443?encryption=none&security=tls&sni=${host}&type=xhttp&mode=stream-one&host=${host}&path=${encodedXhttpPath}#EdgeRelay-A-XHTTP${ipLabel}`);
-            // Protocol A WebSocket
-            nodes.push(`vless://${uuid}@${ip}:443?encryption=none&security=tls&sni=${host}&type=ws&host=${host}&path=${encodedWsPath}#EdgeRelay-A-WS${ipLabel}`);
+          if (serverFacts.hasProtocolA && serverFacts.uuid) {
+            if (useXhttp) {
+              nodes.push(`vless://${serverFacts.uuid}@${ip}:443?encryption=none&security=tls&sni=${host}&type=xhttp&mode=stream-one&host=${host}&path=${encodedXhttpPath}#${prefix}-VLESS-XHTTP${ipTag}`);
+            }
+            if (useWs) {
+              nodes.push(`vless://${serverFacts.uuid}@${ip}:443?encryption=none&security=tls&sni=${host}&type=ws&host=${host}&path=${encodedWsPath}#${prefix}-VLESS-WS${ipTag}`);
+            }
           }
 
-          if (token) {
-            // Protocol B XHTTP stream-one
-            nodes.push(`trojan://${token}@${ip}:443?security=tls&sni=${host}&type=xhttp&mode=stream-one&host=${host}&path=${encodedXhttpPath}#EdgeRelay-B-XHTTP${ipLabel}`);
-            // Protocol B WebSocket
-            nodes.push(`trojan://${token}@${ip}:443?security=tls&sni=${host}&type=ws&host=${host}&path=${encodedWsPath}#EdgeRelay-B-WS${ipLabel}`);
+          if (serverFacts.hasProtocolB && serverFacts.token) {
+            if (useXhttp) {
+              nodes.push(`trojan://${serverFacts.token}@${ip}:443?security=tls&sni=${host}&type=xhttp&mode=stream-one&host=${host}&path=${encodedXhttpPath}#${prefix}-Trojan-XHTTP${ipTag}`);
+            }
+            if (useWs) {
+              nodes.push(`trojan://${serverFacts.token}@${ip}:443?security=tls&sni=${host}&type=ws&host=${host}&path=${encodedWsPath}#${prefix}-Trojan-WS${ipTag}`);
+            }
           }
         });
 
@@ -532,8 +639,8 @@
       }
 
       function updateFeedUrl() {
-        const host = cfgHost.value.trim() || window.location.hostname;
-        const token = cfgToken.value.trim() || cfgUuid.value.trim() || '';
+        const host = serverFacts.host || window.location.hostname;
+        const token = serverFacts.token || serverFacts.uuid || '';
         const port = window.location.port ? `:${window.location.port}` : '';
         const proto = window.location.protocol;
         const feedUrl = `${proto}//${host}${port}/feed?token=${encodeURIComponent(token)}`;
@@ -542,11 +649,9 @@
         feedSection.classList.remove('hidden');
       }
 
-      // 初始化：检查登录状态
       async function checkAuthStatus() {
         if (isDirectGitHubPages) {
           githubPagesTip.classList.remove('hidden');
-          cfgHost.value = '';
           return;
         }
 
@@ -555,7 +660,7 @@
           const data = await res.json();
           if (data && data.authenticated) {
             showDashboard();
-            loadStoredConfig();
+            await loadStoredConfig();
           } else {
             showLogin();
           }
@@ -572,9 +677,6 @@
       function showDashboard() {
         loginView.classList.add('hidden');
         dashboardView.classList.remove('hidden');
-        if (!cfgHost.value) {
-          cfgHost.value = window.location.hostname;
-        }
       }
 
       async function loadStoredConfig() {
@@ -582,22 +684,47 @@
           const res = await fetch(apiBase + '/config');
           if (!res.ok) return;
           const data = await res.json();
-          if (data && data.config) {
-            const c = data.config;
-            if (c.host) cfgHost.value = c.host;
-            if (c.wsPath) cfgWsPath.value = c.wsPath;
-            if (c.uuid) cfgUuid.value = c.uuid;
-            if (c.token) cfgToken.value = c.token;
-            if (Array.isArray(c.preferredIps)) cfgPreferred.value = c.preferredIps.join('\n');
-            compileNodes();
-            updateFeedUrl();
+
+          // 1. 填充服务端只读事实
+          if (data.server) {
+            serverFacts = Object.assign(serverFacts, data.server);
+            factHost.textContent = serverFacts.host || window.location.hostname;
+            factWsPath.textContent = serverFacts.wsPath || '/relay';
+
+            if (serverFacts.hasProtocolA) {
+              factProtoAStatus.innerHTML = `<span class="badge badge-success">已启用</span> <code>${maskSecret(serverFacts.uuid)}</code>`;
+              copyUuidBtn.disabled = false;
+            } else {
+              factProtoAStatus.innerHTML = `<span class="badge badge-secondary">未启用</span>`;
+              copyUuidBtn.disabled = true;
+            }
+
+            if (serverFacts.hasProtocolB) {
+              factProtoBStatus.innerHTML = `<span class="badge badge-success">已启用</span> <code>${maskSecret(serverFacts.token)}</code>`;
+              copyTokenBtn.disabled = false;
+            } else {
+              factProtoBStatus.innerHTML = `<span class="badge badge-secondary">未启用</span>`;
+              copyTokenBtn.disabled = true;
+            }
           }
+
+          // 2. 填充已有分发配置
+          if (data.config) {
+            const c = data.config;
+            if (c.nodePrefix) cfgPrefix.value = c.nodePrefix;
+            if (Array.isArray(c.preferredIps)) cfgPreferred.value = c.preferredIps.join('\n');
+            if (typeof c.useXhttp === 'boolean') chkXhttp.checked = c.useXhttp;
+            if (typeof c.useWs === 'boolean') chkWs.checked = c.useWs;
+          }
+
+          compileNodes();
+          updateFeedUrl();
         } catch (e) {
-          console.error('加载已有配置失败', e);
+          console.error('加载配置失败', e);
         }
       }
 
-      // 事件监听
+      // 事件绑定
       loginForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         loginError.classList.add('hidden');
@@ -620,7 +747,7 @@
             loginError.textContent = data.error === 'invalid_credentials' ? '密码不正确' : '登录失败';
             loginError.classList.remove('hidden');
           }
-        } catch (err) {
+        } catch {
           loginError.textContent = '网络错误，请确认当前访问的是 Worker 同源路径';
           loginError.classList.remove('hidden');
         } finally {
@@ -637,21 +764,28 @@
         showToast('已退出登录');
       });
 
-      genUuidBtn.addEventListener('click', () => {
-        cfgUuid.value = generateUUID();
-        compileNodes();
-        showToast('已生成新 UUID');
+      copyUuidBtn.addEventListener('click', () => {
+        if (serverFacts.uuid) {
+          navigator.clipboard.writeText(serverFacts.uuid).then(() => showToast('已复制 UUID 凭据'));
+        }
       });
 
-      [cfgHost, cfgWsPath, cfgUuid, cfgToken, cfgPreferred].forEach(el => {
+      copyTokenBtn.addEventListener('click', () => {
+        if (serverFacts.token) {
+          navigator.clipboard.writeText(serverFacts.token).then(() => showToast('已复制 TOKEN 口令'));
+        }
+      });
+
+      [cfgPrefix, cfgPreferred, chkXhttp, chkWs].forEach(el => {
         el.addEventListener('input', () => compileNodes());
+        el.addEventListener('change', () => compileNodes());
       });
 
-      configForm.addEventListener('submit', async (e) => {
+      distributionForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         const nodes = compileNodes();
         if (nodes.length === 0) {
-          showToast('请至少填写 UUID 或口令');
+          showToast('服务端未启用任何协议凭据，无法生成节点');
           return;
         }
 
@@ -661,11 +795,10 @@
         const base64Content = toBase64Utf8(nodes.join('\n'));
         const payload = {
           config: {
-            host: cfgHost.value.trim(),
-            wsPath: cfgWsPath.value.trim(),
-            uuid: cfgUuid.value.trim(),
-            token: cfgToken.value.trim(),
-            preferredIps: cfgPreferred.value.split('\n').map(s => s.trim()).filter(Boolean)
+            nodePrefix: cfgPrefix.value.trim(),
+            preferredIps: cfgPreferred.value.split('\n').map(s => s.trim()).filter(Boolean),
+            useXhttp: chkXhttp.checked,
+            useWs: chkWs.checked
           },
           feeds: {
             default: base64Content
@@ -681,15 +814,15 @@
           const data = await res.json();
           if (res.ok && data.ok) {
             updateFeedUrl();
-            showToast('已保存到 KV，客户端分发已就绪');
+            showToast('已保存到 KV，客户端拉取已就绪');
           } else {
             showToast('保存失败: ' + (data.error || '未知错误'));
           }
-        } catch (err) {
+        } catch {
           showToast('保存请求失败');
         } finally {
           saveBtn.disabled = false;
-          saveBtn.textContent = '保存并生成分发';
+          saveBtn.textContent = '保存并生成客户端分发 (/feed)';
         }
       });
 
