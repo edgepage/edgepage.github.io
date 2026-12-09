@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import { parsePreferredLines, parseEndpointSpec } from "../src/core/address.js";
 import { compileNodes, filterNodes, buildFeedUrl, resolveEffectiveWsPath } from "../src/core/compiler.js";
 import { encodeQrMatrix, renderQrSvg } from "../src/core/qr.js";
-import { createInitialState, createStore } from "../src/core/state.js";
+import {
+  buildSaveConfig,
+  createInitialState,
+  createStore,
+  MAX_FEED_PAYLOAD_BYTES
+} from "../src/core/state.js";
 
 test("parseEndpointSpec handles IPv4, domains, ports, bracketed and bare IPv6", () => {
   assert.deepEqual(parseEndpointSpec("104.16.1.1"), {
@@ -162,4 +167,45 @@ test("store state transitions are pure, immutable, and derive dirty/canSave flag
   snap = store.dispatch({ type: "FORM_FIELD_CHANGED", field: "useWs", value: true });
   assert.equal(snap.canSave, true);
   assert.equal(snap.compiled.nodes[0].transport, "ws");
+});
+
+test("store derives visiblePlainText for filters and enforces backend payload limits", () => {
+  const store = createStore(createInitialState({ origin: "https://relay.example" }));
+  store.dispatch({
+    type: "CONFIG_LOADED",
+    server: {
+      host: "relay.example",
+      wsPath: "/edge",
+      uuid: "11111111-2222-4333-8444-555555555555",
+      token: "tok",
+      feedToken: "feed-tk",
+      hasProtocolA: true,
+      hasProtocolB: true,
+      configOk: true,
+      relays: []
+    },
+    config: {
+      nodePrefix: "ER",
+      preferredIps: ["104.16.1.1#HK"],
+      useXhttp: true,
+      useWs: true,
+      enable0Rtt: true
+    }
+  });
+
+  let snap = store.dispatch({ type: "FILTER_CHANGED", field: "protocol", value: "B" });
+  assert.equal(snap.visibleNodes.length, 2);
+  assert.ok(snap.visiblePlainText.startsWith("trojan://"));
+  assert.equal(snap.visiblePlainText.includes("vless://"), false);
+
+  const manyLines = Array.from({ length: 700 }, (_, i) => `104.16.${Math.floor(i / 250)}.${(i % 250) + 1}#Node${i}`).join("\n");
+  snap = store.dispatch({ type: "FORM_FIELD_CHANGED", field: "preferredText", value: manyLines });
+  assert.equal(snap.compiled.nodes.length, 2800);
+  assert.ok(snap.payloadLimits.feedBytes > MAX_FEED_PAYLOAD_BYTES);
+  assert.equal(snap.payloadTooLarge, true);
+  assert.equal(snap.canSave, false);
+
+  const cfg = buildSaveConfig(snap.form);
+  assert.equal(cfg.preferredIps.length, 700);
+  assert.equal(cfg.nodePrefix, "ER");
 });

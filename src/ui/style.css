@@ -92,6 +92,10 @@ body {
   border-bottom: 1px solid var(--border);
 }
 
+.bar-compact {
+  margin-bottom: 0;
+}
+
 .bar-left,
 .bar-actions,
 .row,
@@ -162,14 +166,27 @@ body {
 }
 
 .facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
-  gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
   background: var(--surface-alt);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 10px 12px;
   margin-bottom: 14px;
+}
+
+.fact {
+  flex: 0 1 auto;
+  min-width: 72px;
+}
+
+.fact-host {
+  flex: 1 1 200px;
+}
+
+.fact-path {
+  flex: 0 1 auto;
 }
 
 .fact dt {
@@ -181,7 +198,7 @@ body {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
   font-weight: 600;
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 
 .is-ok {
@@ -199,7 +216,7 @@ body {
 .field {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
 }
 
 label,
@@ -335,16 +352,14 @@ textarea {
   color: var(--danger);
 }
 
-.diag-list,
-.node-list {
+.diag-list {
   list-style: none;
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-.diag-item,
-.node-item {
+.diag-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -356,25 +371,12 @@ textarea {
   font-size: 12.5px;
 }
 
-.node-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.details-box summary {
-  cursor: pointer;
-  font-size: 12px;
-  color: var(--muted);
-  user-select: none;
-}
-
 .raw-nodes {
-  margin-top: 8px;
-  height: 150px;
+  min-height: 140px;
+  height: 220px;
+  line-height: 1.55;
   white-space: pre;
-  overflow-x: auto;
+  overflow: auto;
 }
 
 .modal {

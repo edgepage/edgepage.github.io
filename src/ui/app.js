@@ -1,7 +1,7 @@
 import { renderQrSvg } from "../core/qr.js";
-import { createInitialState, createStore } from "../core/state.js";
+import { buildSaveConfig, createInitialState, createStore } from "../core/state.js";
 
-const MAX_RENDERED_NODES = 50;
+const INPUT_DEBOUNCE_MS = 120;
 
 const pathname = window.location.pathname.replace(/\/+$/, "") || "";
 const apiBase = pathname.endsWith("/admin") ? `${pathname}/api` : "/admin/api";
@@ -26,6 +26,7 @@ const dom = {
   logoutBtn: document.getElementById("logout-btn"),
   diagBtn: document.getElementById("diag-btn"),
   dirtyBadge: document.getElementById("dirty-badge"),
+  draftHint: document.getElementById("draft-hint"),
   popBadge: document.getElementById("pop-badge"),
   serverAlert: document.getElementById("server-alert"),
   factHost: document.getElementById("fact-host"),
@@ -45,6 +46,7 @@ const dom = {
   chkWs: document.getElementById("chk-ws"),
   chk0Rtt: document.getElementById("chk-0rtt"),
   transportError: document.getElementById("transport-error"),
+  payloadError: document.getElementById("payload-error"),
   saveError: document.getElementById("save-error"),
   saveBtn: document.getElementById("save-btn"),
   feedUrlInput: document.getElementById("feed-url-input"),
@@ -52,11 +54,9 @@ const dom = {
   qrFeedBtn: document.getElementById("qr-feed-btn"),
   filterProtocol: document.getElementById("filter-protocol"),
   filterTransport: document.getElementById("filter-transport"),
+  nodesMeta: document.getElementById("nodes-meta"),
   copyVisibleBtn: document.getElementById("copy-visible-btn"),
   visibleCount: document.getElementById("visible-count"),
-  nodeList: document.getElementById("node-list"),
-  nodeCapHint: document.getElementById("node-cap-hint"),
-  totalCount: document.getElementById("total-count"),
   rawNodesView: document.getElementById("raw-nodes-view"),
   qrModal: document.getElementById("qr-modal"),
   qrTitle: document.getElementById("qr-title"),
@@ -68,6 +68,8 @@ const dom = {
 
 let toastSeq = 0;
 let toastTimer = null;
+let inputTimer = null;
+let lastRenderedRawText = null;
 
 function notify(message) {
   const id = ++toastSeq;
@@ -107,6 +109,36 @@ function syncInput(el, value) {
   if (document.activeElement !== el && el.value !== value) {
     el.value = value;
   }
+}
+
+function formatKiB(bytes) {
+  return `${(bytes / 1024).toFixed(1)} KiB`;
+}
+
+function flushPendingTextInputs() {
+  if (inputTimer !== null) {
+    clearTimeout(inputTimer);
+    inputTimer = null;
+  }
+  const snap = store.getSnapshot();
+  if (dom.cfgPrefix.value !== snap.form.prefix) {
+    store.dispatch({ type: "FORM_FIELD_CHANGED", field: "prefix", value: dom.cfgPrefix.value });
+  }
+  if (dom.cfgPreferred.value !== snap.form.preferredText) {
+    store.dispatch({
+      type: "FORM_FIELD_CHANGED",
+      field: "preferredText",
+      value: dom.cfgPreferred.value
+    });
+  }
+}
+
+function scheduleTextInputFlush() {
+  if (inputTimer !== null) clearTimeout(inputTimer);
+  inputTimer = setTimeout(() => {
+    inputTimer = null;
+    flushPendingTextInputs();
+  }, INPUT_DEBOUNCE_MS);
 }
 
 function renderDiag(diag) {
@@ -155,61 +187,17 @@ function renderDiag(diag) {
   }
 }
 
-function renderNodes(snapshot) {
-  const visible = snapshot.visibleNodes;
-  dom.visibleCount.textContent = String(visible.length);
-  dom.totalCount.textContent = String(snapshot.compiled.nodes.length);
-  dom.copyVisibleBtn.disabled = visible.length === 0;
-  dom.rawNodesView.value = visible.map((n) => n.uri).join("\n");
+function renderRawNodes(snapshot) {
+  const visibleCount = snapshot.visibleNodes.length;
+  const totalCount = snapshot.compiled.nodes.length;
+  dom.visibleCount.textContent = String(visibleCount);
+  dom.copyVisibleBtn.disabled = visibleCount === 0;
+  dom.nodesMeta.textContent =
+    visibleCount === totalCount ? `共 ${totalCount} 条` : `${visibleCount} / ${totalCount} 条`;
 
-  const limit = Math.min(visible.length, MAX_RENDERED_NODES);
-  const items = [];
-  for (let i = 0; i < limit; i++) {
-    const node = visible[i];
-    const li = document.createElement("li");
-    li.className = "node-item";
-
-    const meta = document.createElement("div");
-    meta.className = "node-meta";
-
-    const badge = document.createElement("span");
-    badge.className = "badge";
-    badge.textContent = `${node.protocol === "A" ? "VLESS" : "Trojan"} · ${node.transport.toUpperCase()}`;
-
-    const label = document.createElement("span");
-    label.className = "mono truncate";
-    label.textContent = node.label;
-
-    meta.append(badge, label);
-
-    const actions = document.createElement("div");
-    actions.className = "bar-actions";
-
-    const copyBtn = document.createElement("button");
-    copyBtn.type = "button";
-    copyBtn.className = "btn btn-secondary btn-sm";
-    copyBtn.textContent = "复制";
-    copyBtn.dataset.action = "copy-node";
-    copyBtn.dataset.nodeIdx = String(i);
-
-    const qrBtn = document.createElement("button");
-    qrBtn.type = "button";
-    qrBtn.className = "btn btn-secondary btn-sm";
-    qrBtn.textContent = "二维码";
-    qrBtn.dataset.action = "qr-node";
-    qrBtn.dataset.nodeIdx = String(i);
-
-    actions.append(copyBtn, qrBtn);
-    li.append(meta, actions);
-    items.push(li);
-  }
-
-  dom.nodeList.replaceChildren(...items);
-  if (visible.length > MAX_RENDERED_NODES) {
-    setVisible(dom.nodeCapHint, true);
-    dom.nodeCapHint.textContent = `列表仅展示前 ${MAX_RENDERED_NODES} 条，完整 ${visible.length} 条请点击上方复制或展开明文查看。`;
-  } else {
-    setVisible(dom.nodeCapHint, false);
+  if (lastRenderedRawText !== snapshot.visiblePlainText) {
+    lastRenderedRawText = snapshot.visiblePlainText;
+    dom.rawNodesView.value = snapshot.visiblePlainText;
   }
 }
 
@@ -233,6 +221,7 @@ function render(snapshot) {
   if (snapshot.auth !== "authenticated") return;
 
   setVisible(dom.dirtyBadge, snapshot.dirty);
+  setVisible(dom.draftHint, snapshot.dirty);
 
   const colo = snapshot.diag.result?.colo;
   setVisible(dom.popBadge, Boolean(colo));
@@ -246,13 +235,13 @@ function render(snapshot) {
     : !snapshot.server.configOk
       ? `服务端中继配置异常：${snapshot.server.configError || "UNKNOWN"}`
       : !snapshot.hasAnyProtocol
-        ? "服务端未配置有效的 Protocol A (UUID) 或 Protocol B (TOKEN) 凭据"
+        ? "服务端未配置有效的 VLESS (UUID) 或 Trojan (TOKEN) 凭据"
         : "";
   setVisible(dom.serverAlert, Boolean(alertMsg));
   dom.serverAlert.textContent = alertMsg;
 
   dom.factHost.textContent = snapshot.server.host || "-";
-  dom.factWsPath.textContent = snapshot.server.wsPath || "任意路径 (默认 /relay)";
+  dom.factWsPath.textContent = snapshot.server.wsPath || "任意 (默认 /relay)";
 
   dom.factProtoA.textContent = snapshot.server.hasProtocolA ? "已开启" : "未配置";
   dom.factProtoA.className = snapshot.server.hasProtocolA ? "is-ok" : "is-muted";
@@ -275,23 +264,38 @@ function render(snapshot) {
   const lineErrors = snapshot.parsedPreferred.errors;
   setVisible(dom.preferredErrors, lineErrors.length > 0);
   if (lineErrors.length > 0) {
-    dom.preferredErrors.replaceChildren(
-      ...lineErrors.slice(0, 5).map((err) => {
-        const li = document.createElement("li");
-        li.textContent = `第 ${err.line} 行「${err.raw}」：${err.reason}`;
-        return li;
-      })
-    );
+    const items = lineErrors.slice(0, 5).map((err) => {
+      const li = document.createElement("li");
+      li.textContent = `第 ${err.line} 行「${err.raw}」：${err.reason}`;
+      return li;
+    });
+    if (lineErrors.length > 5) {
+      const more = document.createElement("li");
+      more.textContent = `…另有 ${lineErrors.length - 5} 行格式错误（共 ${lineErrors.length} 行）`;
+      items.push(more);
+    }
+    dom.preferredErrors.replaceChildren(...items);
   } else {
     dom.preferredErrors.replaceChildren();
   }
 
   setVisible(dom.transportError, !snapshot.hasTransport);
+
+  setVisible(dom.payloadError, snapshot.payloadTooLarge);
+  if (snapshot.payloadTooLarge) {
+    const limits = snapshot.payloadLimits;
+    dom.payloadError.textContent =
+      `体积超出服务端存储上限（配置 ${formatKiB(limits.configBytes)} / ${formatKiB(limits.maxConfigBytes)}，` +
+      `订阅 ${formatKiB(limits.feedBytes)} / ${formatKiB(limits.maxFeedBytes)}），请精简优选列表或减少启用的协议组合。`;
+  } else {
+    dom.payloadError.textContent = "";
+  }
+
   setVisible(dom.saveError, Boolean(snapshot.saveError));
   dom.saveError.textContent = snapshot.saveError || "";
 
   dom.saveBtn.disabled = !snapshot.canSave;
-  dom.saveBtn.textContent = snapshot.saving ? "保存中…" : "保存并生成分发 (/feed)";
+  dom.saveBtn.textContent = snapshot.saving ? "保存中…" : "保存并更新订阅";
 
   if (snapshot.feedUrl) {
     dom.feedUrlInput.value = snapshot.feedUrl;
@@ -306,7 +310,7 @@ function render(snapshot) {
   dom.filterProtocol.value = snapshot.filters.protocol;
   dom.filterTransport.value = snapshot.filters.transport;
 
-  renderNodes(snapshot);
+  renderRawNodes(snapshot);
 
   const hasQr = Boolean(snapshot.qrTarget);
   setVisible(dom.qrModal, hasQr);
@@ -402,9 +406,13 @@ dom.loginForm.addEventListener("submit", async (e) => {
 });
 
 dom.logoutBtn.addEventListener("click", async () => {
+  if (inputTimer !== null) {
+    clearTimeout(inputTimer);
+    inputTimer = null;
+  }
   try {
     await fetch(`${apiBase}/logout`, { method: "POST" });
-  } catch {}
+  } catch { }
   store.dispatch({ type: "LOGOUT_SUCCEEDED" });
   notify("已退出");
 });
@@ -413,19 +421,21 @@ dom.diagBtn.addEventListener("click", () => {
   runDiagnostics();
 });
 
-dom.cfgPrefix.addEventListener("input", (e) => {
-  store.dispatch({ type: "FORM_FIELD_CHANGED", field: "prefix", value: e.target.value });
-});
-dom.cfgPreferred.addEventListener("input", (e) => {
-  store.dispatch({ type: "FORM_FIELD_CHANGED", field: "preferredText", value: e.target.value });
-});
+dom.cfgPrefix.addEventListener("input", scheduleTextInputFlush);
+dom.cfgPrefix.addEventListener("blur", flushPendingTextInputs);
+dom.cfgPreferred.addEventListener("input", scheduleTextInputFlush);
+dom.cfgPreferred.addEventListener("blur", flushPendingTextInputs);
+
 dom.chkXhttp.addEventListener("change", (e) => {
+  flushPendingTextInputs();
   store.dispatch({ type: "FORM_FIELD_CHANGED", field: "useXhttp", value: e.target.checked });
 });
 dom.chkWs.addEventListener("change", (e) => {
+  flushPendingTextInputs();
   store.dispatch({ type: "FORM_FIELD_CHANGED", field: "useWs", value: e.target.checked });
 });
 dom.chk0Rtt.addEventListener("change", (e) => {
+  flushPendingTextInputs();
   store.dispatch({ type: "FORM_FIELD_CHANGED", field: "enable0Rtt", value: e.target.checked });
 });
 
@@ -438,21 +448,13 @@ dom.filterTransport.addEventListener("change", (e) => {
 
 dom.distributionForm.addEventListener("submit", async (e) => {
   e.preventDefault();
+  flushPendingTextInputs();
   const snap = store.getSnapshot();
   if (!snap.canSave) return;
 
   store.dispatch({ type: "SAVE_STARTED" });
   const payload = {
-    config: {
-      nodePrefix: snap.form.prefix.trim(),
-      preferredIps: snap.form.preferredText
-        .split(/\r?\n/)
-        .map((s) => s.trim())
-        .filter(Boolean),
-      useXhttp: snap.form.useXhttp,
-      useWs: snap.form.useWs,
-      enable0Rtt: snap.form.enable0Rtt
-    },
+    config: buildSaveConfig(snap.form),
     feeds: {
       default: snap.compiled.base64Feed
     }
@@ -467,7 +469,7 @@ dom.distributionForm.addEventListener("submit", async (e) => {
     const data = await readJsonSafe(res);
     if (res.ok && data?.ok) {
       store.dispatch({ type: "SAVE_SUCCEEDED", timestamp: data.timestamp });
-      notify("分发已更新");
+      notify("订阅已更新");
     } else {
       store.dispatch({
         type: "SAVE_FAILED",
@@ -481,34 +483,21 @@ dom.distributionForm.addEventListener("submit", async (e) => {
 
 dom.copyFeedBtn.addEventListener("click", () => {
   const { feedUrl } = store.getSnapshot();
-  if (feedUrl) copyText(feedUrl, "已复制 /feed 链接");
+  if (feedUrl) copyText(feedUrl, "已复制订阅链接");
 });
 
 dom.qrFeedBtn.addEventListener("click", () => {
   const { feedUrl } = store.getSnapshot();
   if (feedUrl) {
-    store.dispatch({ type: "QR_SELECTED", target: { label: "订阅分发 (/feed)", uri: feedUrl } });
+    store.dispatch({ type: "QR_SELECTED", target: { label: "订阅二维码", uri: feedUrl } });
   }
 });
 
 dom.copyVisibleBtn.addEventListener("click", () => {
-  const { visibleNodes } = store.getSnapshot();
+  flushPendingTextInputs();
+  const { visibleNodes, visiblePlainText } = store.getSnapshot();
   if (visibleNodes.length > 0) {
-    copyText(visibleNodes.map((n) => n.uri).join("\n"), `已复制 ${visibleNodes.length} 条节点`);
-  }
-});
-
-dom.nodeList.addEventListener("click", (e) => {
-  const btn = e.target.closest("button[data-action]");
-  if (!btn) return;
-  const idx = Number(btn.dataset.nodeIdx);
-  const node = store.getSnapshot().visibleNodes[idx];
-  if (!node) return;
-
-  if (btn.dataset.action === "copy-node") {
-    copyText(node.uri, `已复制 ${node.label}`);
-  } else if (btn.dataset.action === "qr-node") {
-    store.dispatch({ type: "QR_SELECTED", target: { label: node.label, uri: node.uri } });
+    copyText(visiblePlainText, `已复制 ${visibleNodes.length} 条链接`);
   }
 });
 

@@ -1,6 +1,11 @@
 import { parsePreferredLines } from "./address.js";
 import { buildFeedUrl, compileNodes, filterNodes } from "./compiler.js";
 
+export const MAX_CONFIG_JSON_BYTES = 131072;
+export const MAX_FEED_PAYLOAD_BYTES = 524288;
+
+const TEXT_ENCODER = new TextEncoder();
+
 const DEFAULT_FORM = Object.freeze({
   prefix: "",
   preferredText: "",
@@ -19,6 +24,19 @@ function formsEqual(a, b) {
   );
 }
 
+export function buildSaveConfig(form) {
+  return {
+    nodePrefix: form.prefix.trim(),
+    preferredIps: form.preferredText
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean),
+    useXhttp: form.useXhttp,
+    useWs: form.useWs,
+    enable0Rtt: form.enable0Rtt
+  };
+}
+
 function deriveState(base) {
   const parsedPreferred = parsePreferredLines(base.form.preferredText);
   const compiled = compileNodes(base.server, {
@@ -28,19 +46,38 @@ function deriveState(base) {
     useWs: base.form.useWs,
     enable0Rtt: base.form.enable0Rtt
   });
-  const visibleNodes = filterNodes(compiled.nodes, base.filters);
+  const allFilters = base.filters.protocol === "all" && base.filters.transport === "all";
+  const visibleNodes = allFilters ? compiled.nodes : filterNodes(compiled.nodes, base.filters);
+  const visiblePlainText = allFilters
+    ? compiled.plainText
+    : visibleNodes.map((n) => n.uri).join("\n");
+
   const dirty = !formsEqual(base.form, base.savedForm);
   const hasTransport = base.form.useXhttp || base.form.useWs;
   const hasAnyProtocol = Boolean(
     (base.server.hasProtocolA && base.server.uuid) ||
       (base.server.hasProtocolB && base.server.token)
   );
+
+  const configBytes = TEXT_ENCODER.encode(JSON.stringify(buildSaveConfig(base.form), null, 2)).length;
+  const feedBytes = compiled.base64Feed.length;
+  const payloadLimits = Object.freeze({
+    configBytes,
+    maxConfigBytes: MAX_CONFIG_JSON_BYTES,
+    feedBytes,
+    maxFeedBytes: MAX_FEED_PAYLOAD_BYTES,
+    configTooLarge: configBytes > MAX_CONFIG_JSON_BYTES,
+    feedTooLarge: feedBytes > MAX_FEED_PAYLOAD_BYTES
+  });
+  const payloadTooLarge = payloadLimits.configTooLarge || payloadLimits.feedTooLarge;
+
   const canSave =
     !base.saving &&
     parsedPreferred.errors.length === 0 &&
     hasTransport &&
     hasAnyProtocol &&
-    compiled.nodes.length > 0;
+    compiled.nodes.length > 0 &&
+    !payloadTooLarge;
   const feedUrl = buildFeedUrl(base.origin, base.server.feedToken);
 
   return Object.freeze({
@@ -48,9 +85,12 @@ function deriveState(base) {
     parsedPreferred,
     compiled,
     visibleNodes,
+    visiblePlainText,
     dirty,
     hasTransport,
     hasAnyProtocol,
+    payloadLimits,
+    payloadTooLarge,
     canSave,
     feedUrl
   });

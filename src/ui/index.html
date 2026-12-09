@@ -1,11 +1,13 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
+
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>EdgePage 控制台</title>
   <!-- __INLINE_STYLE__ -->
 </head>
+
 <body>
   <main class="shell">
     <section id="checking-view" class="panel center-panel">
@@ -32,7 +34,8 @@
       <form id="login-form" class="stack">
         <div class="field">
           <label for="admin-password">管理密码</label>
-          <input type="password" id="admin-password" autocomplete="current-password" placeholder="输入 ADMIN_TOKEN" required>
+          <input type="password" id="admin-password" autocomplete="current-password" placeholder="输入 ADMIN_TOKEN"
+            required>
         </div>
         <button type="submit" class="btn btn-primary" id="login-btn">登录</button>
       </form>
@@ -55,11 +58,26 @@
         <div id="server-alert" class="banner banner-danger hidden" role="alert"></div>
 
         <dl class="facts" aria-label="服务端运行时状态">
-          <div class="fact"><dt>域名</dt><dd><code id="fact-host">-</code></dd></div>
-          <div class="fact"><dt>路径</dt><dd><code id="fact-wspath">-</code></dd></div>
-          <div class="fact"><dt>Protocol A</dt><dd><code id="fact-proto-a">-</code></dd></div>
-          <div class="fact"><dt>Protocol B</dt><dd><code id="fact-proto-b">-</code></dd></div>
-          <div class="fact"><dt>回落上游</dt><dd><code id="fact-relays">-</code></dd></div>
+          <div class="fact fact-host">
+            <dt>域名</dt>
+            <dd><code id="fact-host">-</code></dd>
+          </div>
+          <div class="fact fact-path">
+            <dt>路径</dt>
+            <dd><code id="fact-wspath">-</code></dd>
+          </div>
+          <div class="fact">
+            <dt>VLESS</dt>
+            <dd><code id="fact-proto-a">-</code></dd>
+          </div>
+          <div class="fact">
+            <dt>Trojan</dt>
+            <dd><code id="fact-proto-b">-</code></dd>
+          </div>
+          <div class="fact">
+            <dt>回落上游</dt>
+            <dd><code id="fact-relays">-</code></dd>
+          </div>
         </dl>
 
         <section id="diag-panel" class="subpanel hidden" aria-label="连通性诊断">
@@ -79,7 +97,8 @@
 
           <div class="field">
             <label for="cfg-preferred">优选地址（每行一条：<code>IP[:端口]#备注</code> 或 <code>[IPv6]:端口#备注</code>，留空使用主域名）</label>
-            <textarea id="cfg-preferred" rows="4" spellcheck="false" placeholder="104.16.1.1#香港&#10;[2606:4700::1]:8443#V6"></textarea>
+            <textarea id="cfg-preferred" rows="4" spellcheck="false"
+              placeholder="104.16.1.1#香港&#10;[2606:4700::1]:8443#V6"></textarea>
             <ul id="preferred-errors" class="error-list hidden" role="alert"></ul>
           </div>
 
@@ -93,15 +112,21 @@
             <p id="transport-error" class="field-error hidden">至少启用一种传输协议</p>
           </div>
 
+          <div id="payload-error" class="banner banner-danger hidden" role="alert"></div>
           <div id="save-error" class="banner banner-danger hidden" role="alert"></div>
 
-          <button type="submit" class="btn btn-primary" id="save-btn">保存并生成分发 (/feed)</button>
+          <button type="submit" class="btn btn-primary" id="save-btn">保存并更新订阅</button>
         </form>
       </div>
 
-      <section class="panel stack" aria-label="节点分发与预览">
+      <section class="panel stack" aria-label="订阅与协议链接">
+        <header class="bar bar-compact">
+          <h2 class="title">订阅与链接</h2>
+          <span id="draft-hint" class="badge badge-warn hidden">预览为未保存草稿</span>
+        </header>
+
         <div class="field">
-          <label for="feed-url-input">客户端订阅分发链接 (/feed)</label>
+          <label for="feed-url-input">订阅链接</label>
           <div class="row">
             <input type="text" id="feed-url-input" class="mono" readonly>
             <button type="button" class="btn btn-secondary btn-sm" id="copy-feed-btn">复制</button>
@@ -109,31 +134,28 @@
           </div>
         </div>
 
-        <div class="toolbar">
-          <div class="row">
-            <select id="filter-protocol" aria-label="按协议筛选">
-              <option value="all">全部协议</option>
-              <option value="A">仅 VLESS</option>
-              <option value="B">仅 Trojan</option>
-            </select>
-            <select id="filter-transport" aria-label="按传输筛选">
-              <option value="all">全部传输</option>
-              <option value="xhttp">仅 XHTTP</option>
-              <option value="ws">仅 WebSocket</option>
-            </select>
+        <div class="field">
+          <div class="toolbar">
+            <div class="row">
+              <select id="filter-protocol" aria-label="按协议筛选">
+                <option value="all">全部协议</option>
+                <option value="A">仅 VLESS</option>
+                <option value="B">仅 Trojan</option>
+              </select>
+              <select id="filter-transport" aria-label="按传输筛选">
+                <option value="all">全部传输</option>
+                <option value="xhttp">仅 XHTTP</option>
+                <option value="ws">仅 WebSocket</option>
+              </select>
+              <span id="nodes-meta" class="muted"></span>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="copy-visible-btn">
+              复制链接 (<span id="visible-count">0</span>)
+            </button>
           </div>
-          <button type="button" class="btn btn-secondary btn-sm" id="copy-visible-btn">
-            复制当前节点 (<span id="visible-count">0</span>)
-          </button>
+          <textarea id="raw-nodes-view" class="raw-nodes mono" readonly spellcheck="false"
+            placeholder="暂无匹配的协议链接"></textarea>
         </div>
-
-        <ul id="node-list" class="node-list"></ul>
-        <p id="node-cap-hint" class="muted hidden"></p>
-
-        <details class="details-box">
-          <summary>查看完整明文 (<span id="total-count">0</span>)</summary>
-          <textarea id="raw-nodes-view" class="raw-nodes mono" readonly spellcheck="false"></textarea>
-        </details>
       </section>
     </section>
   </main>
@@ -141,7 +163,7 @@
   <div id="qr-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="qr-title">
     <div class="modal-card">
       <header class="bar">
-        <strong id="qr-title" class="truncate">二维码</strong>
+        <strong id="qr-title" class="truncate">订阅二维码</strong>
         <button type="button" class="btn btn-secondary btn-sm" id="qr-close-btn">关闭</button>
       </header>
       <div id="qr-svg-host" class="qr-box"></div>
@@ -152,4 +174,5 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <!-- __INLINE_SCRIPT__ -->
 </body>
+
 </html>
