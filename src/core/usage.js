@@ -13,8 +13,6 @@ export function summarizeUsage(usageData, nowMs = 0) {
   const usedPct = Math.min(100, (total / max) * 100);
   const workersPct = Math.min(100, (workers / max) * 100);
   const pagesPct = Math.min(100 - workersPct, (pages / max) * 100);
-  const workersShare = total > 0 ? (workers / total) * 100 : 0;
-  const pagesShare = total > 0 ? (pages / total) * 100 : 0;
   const errorRate = workers > 0 ? (errors / workers) * 100 : 0;
 
   const tier = usedPct >= 90 ? "danger" : usedPct >= 70 ? "warn" : "ok";
@@ -43,8 +41,6 @@ export function summarizeUsage(usageData, nowMs = 0) {
     usedPct,
     workersPct,
     pagesPct,
-    workersShare,
-    pagesShare,
     errorRate,
     tier,
     statusLabel,

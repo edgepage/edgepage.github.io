@@ -347,6 +347,10 @@ body {
   transition: width 0.2s ease;
 }
 
+.quota-seg.is-nonzero {
+  min-width: 4px;
+}
+
 .quota-seg.is-w,
 .quota-dot.is-w {
   background: var(--ok);

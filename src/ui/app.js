@@ -69,15 +69,12 @@ const dom = {
   usageMax: document.getElementById("usage-max"),
   usageBarW: document.getElementById("usage-bar-w"),
   usageBarP: document.getElementById("usage-bar-p"),
-  usageWShare: document.getElementById("usage-w-share"),
   usageWorkers: document.getElementById("usage-workers"),
   usageWPct: document.getElementById("usage-w-pct"),
-  usagePShare: document.getElementById("usage-p-share"),
   usagePages: document.getElementById("usage-pages"),
   usagePPct: document.getElementById("usage-p-pct"),
   usageErrRate: document.getElementById("usage-err-rate"),
   usageErrors: document.getElementById("usage-errors"),
-  usageRemaining: document.getElementById("usage-remaining"),
   qrModal: document.getElementById("qr-modal"),
   qrTitle: document.getElementById("qr-title"),
   qrSvgHost: document.getElementById("qr-svg-host"),
@@ -211,26 +208,25 @@ function renderUsage(snapshot) {
       : summary.tier === "warn"
         ? "status-chip is-warn"
         : "status-chip is-ok";
-  dom.usageReset.textContent = formatResetLabel(summary);
+  dom.usageReset.textContent = `${formatNum(summary.remaining)} left · ${formatResetLabel(summary)}`;
 
   dom.usagePct.textContent = `${summary.usedPct.toFixed(1)}%`;
   dom.usageTotal.textContent = formatNum(summary.total);
   dom.usageMax.textContent = `/ ${formatNum(summary.max)}`;
   dom.usageBarW.style.width = `${summary.workersPct.toFixed(2)}%`;
+  dom.usageBarW.classList.toggle("is-nonzero", summary.workers > 0);
   dom.usageBarP.style.width = `${summary.pagesPct.toFixed(2)}%`;
+  dom.usageBarP.classList.toggle("is-nonzero", summary.pages > 0);
 
-  dom.usageWShare.textContent = `${summary.workersShare.toFixed(1)}% share`;
   dom.usageWorkers.textContent = formatNum(summary.workers);
   dom.usageWPct.textContent = `${summary.workersPct.toFixed(2)}% of quota`;
 
-  dom.usagePShare.textContent = `${summary.pagesShare.toFixed(1)}% share`;
   dom.usagePages.textContent = formatNum(summary.pages);
   dom.usagePPct.textContent = `${summary.pagesPct.toFixed(2)}% of quota`;
 
-  dom.usageErrRate.textContent = `${summary.errorRate.toFixed(2)}% rate`;
   dom.usageErrors.textContent = formatNum(summary.errors);
   dom.usageErrors.className = summary.errors > 0 ? "quota-num is-err" : "quota-num";
-  dom.usageRemaining.textContent = `${formatNum(summary.remaining)} left`;
+  dom.usageErrRate.textContent = `${summary.errorRate.toFixed(2)}% error rate`;
 }
 
 function flushPendingTextInputs() {
