@@ -267,13 +267,20 @@ function renderRuntime(snapshot) {
   dom.diagBtn.disabled = snapshot.diag.loading;
   dom.diagBtn.textContent = snapshot.diag.loading ? "Probing…" : "Diagnostics";
 
-  const alertMsg = snapshot.configError
-    ? snapshot.configError
-    : !snapshot.server.configOk
-      ? `Relay configuration error: ${snapshot.server.configError || "UNKNOWN"}`
-      : snapshot.configLoaded && !snapshot.hasAnyProtocol
-        ? "Missing server credentials: configure UUID or TOKEN in Worker settings."
-        : "";
+  const alerts = [];
+  if (snapshot.configError) alerts.push(snapshot.configError);
+  if (!snapshot.server.configOk) {
+    alerts.push(`Relay configuration error: ${snapshot.server.configError || "UNKNOWN"}.`);
+  }
+  if (snapshot.configLoaded && !snapshot.server.hasKv) {
+    alerts.push(
+      'KV is not bound: bind a KV namespace named "KV" in Worker Settings -> Bindings to save configuration and serve /feed.'
+    );
+  }
+  if (snapshot.configLoaded && !snapshot.hasAnyProtocol) {
+    alerts.push("Missing server credentials: configure UUID or TOKEN in Worker settings.");
+  }
+  const alertMsg = alerts.join(" ");
   setVisible(dom.serverAlert, Boolean(alertMsg));
   dom.serverAlert.textContent = alertMsg;
 

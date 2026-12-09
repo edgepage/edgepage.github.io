@@ -105,6 +105,7 @@ function deriveState(base) {
 
   const canSave =
     !base.saving &&
+    base.server.hasKv !== false &&
     parsedPreferred.errors.length === 0 &&
     hasProtocolSelection &&
     hasTransport &&
@@ -150,6 +151,7 @@ export function createInitialState({ isStandalonePages = false, origin = "" } = 
       feedToken: "",
       hasProtocolA: false,
       hasProtocolB: false,
+      hasKv: true,
       hasUsage: false,
       configOk: true,
       configError: null,
@@ -221,6 +223,7 @@ export function reduceState(state, command) {
         feedToken: command.server?.feedToken || "",
         hasProtocolA: Boolean(command.server?.hasProtocolA),
         hasProtocolB: Boolean(command.server?.hasProtocolB),
+        hasKv: command.server?.hasKv !== false,
         hasUsage: Boolean(command.server?.hasUsage),
         configOk: command.server?.configOk !== false,
         configError: command.server?.configError || null,

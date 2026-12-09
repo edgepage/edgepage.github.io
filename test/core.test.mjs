@@ -276,6 +276,21 @@ test("Protocol and Address dimensions filter compiled feed, guard canSave, and r
   assert.equal(snap.hasAddressSelection, false);
   assert.equal(snap.compiled.nodes.length, 0);
   assert.equal(snap.canSave, false);
+
+  // Unbound KV blocks saving even when all compiled fields are valid
+  store.dispatch({
+    type: "CONFIG_LOADED",
+    server: {
+      host: "relay.example",
+      uuid: "11111111-2222-4333-8444-555555555555",
+      hasProtocolA: true,
+      hasKv: false
+    },
+    config: null
+  });
+  assert.equal(store.getSnapshot().server.hasKv, false);
+  assert.equal(store.getSnapshot().compiled.nodes.length > 0, true);
+  assert.equal(store.getSnapshot().canSave, false);
 });
 
 test("summarizeUsage and store usage transitions compute quota percentages, tiers, and reset window", () => {
