@@ -166,11 +166,16 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
   padding: 5px 10px 8px;
   font-size: 13px;
   font-weight: 500;
   color: var(--muted);
+}
+
+.tray-head > .row:first-child {
+  white-space: nowrap;
 }
 
 .tray-body {
@@ -698,8 +703,8 @@ textarea {
   }
 
   .btn-xs {
-    min-height: 36px;
-    padding: 0 10px;
+    min-height: 30px;
+    padding: 0 9px;
   }
 
   .check {

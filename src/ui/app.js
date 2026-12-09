@@ -167,12 +167,7 @@ function formatResetLabel(summary) {
   const mins = Math.max(0, Math.round(summary.resetInMs / 60000));
   const h = Math.floor(mins / 60);
   const m = mins % 60;
-  const localTime = new Date(summary.resetTimeMs).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false
-  });
-  return `Resets in ${h}h ${m}m (${localTime} local)`;
+  return `Resets in ${h}h ${m}m`;
 }
 
 function renderUsage(snapshot) {
@@ -208,7 +203,7 @@ function renderUsage(snapshot) {
       : summary.tier === "warn"
         ? "status-chip is-warn"
         : "status-chip is-ok";
-  dom.usageReset.textContent = `${formatNum(summary.remaining)} left · ${formatResetLabel(summary)}`;
+  dom.usageReset.textContent = formatResetLabel(summary);
 
   dom.usagePct.textContent = `${summary.usedPct.toFixed(1)}%`;
   dom.usageTotal.textContent = formatNum(summary.total);
