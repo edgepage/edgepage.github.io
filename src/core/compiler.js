@@ -1,0 +1,145 @@
+import { formatEndpointHost, isValidIPv6 } from "./address.js";
+
+const TEXT_ENCODER = new TextEncoder();
+
+export function encodeUtf8Base64(str) {
+  if (!str) return "";
+  const bytes = TEXT_ENCODER.encode(str);
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+export function resolveEffectiveWsPath(serverWsPath) {
+  if (typeof serverWsPath !== "string") return "/relay";
+  const trimmed = serverWsPath.trim();
+  if (!trimmed) return "/relay";
+  const withSlash = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  if (withSlash.length > 1 && withSlash.endsWith("/")) {
+    return withSlash.replace(/\/+$/, "") || "/";
+  }
+  return withSlash;
+}
+
+function makeNodeTag(prefix, customName, protoLabel, transportLabel, index, totalCount) {
+  const protoTag = `${protoLabel}-${transportLabel}`;
+  if (customName) {
+    const base = prefix ? `${prefix}-${customName}` : customName;
+    return `${base}-${protoTag}`;
+  }
+  const suffix = totalCount > 1 ? `-${index + 1}` : "";
+  return prefix ? `${prefix}-${protoTag}${suffix}` : `${protoTag}${suffix}`;
+}
+
+export function compileNodes(serverFacts, options) {
+  const host = (serverFacts?.host || "").trim();
+  const effectiveWsPath = resolveEffectiveWsPath(serverFacts?.wsPath);
+
+  if (!host) {
+    return Object.freeze({
+      nodes: Object.freeze([]),
+      plainText: "",
+      base64Feed: "",
+      effectiveWsPath
+    });
+  }
+
+  const rawEntries =
+    Array.isArray(options?.entries) && options.entries.length > 0
+      ? options.entries
+      : [
+          {
+            line: 0,
+            host,
+            port: 443,
+            isIPv6: isValidIPv6(host),
+            remark: ""
+          }
+        ];
+
+  const prefix = typeof options?.prefix === "string" ? options.prefix.trim() : "";
+  const useXhttp = Boolean(options?.useXhttp);
+  const useWs = Boolean(options?.useWs);
+  const enable0Rtt = options?.enable0Rtt !== false;
+
+  const encodedHost = encodeURIComponent(host);
+  const encodedXhttpPath = encodeURIComponent(effectiveWsPath);
+  const encodedWsPath = encodeURIComponent(enable0Rtt ? `${effectiveWsPath}?ed=2048` : effectiveWsPath);
+
+  const nodes = [];
+
+  for (let idx = 0; idx < rawEntries.length; idx++) {
+    const entry = rawEntries[idx];
+    const connectHost = formatEndpointHost(entry.host, entry.isIPv6);
+    const port = entry.port || 443;
+    const remark = entry.remark || "";
+
+    if (serverFacts.hasProtocolA && serverFacts.uuid) {
+      if (useXhttp) {
+        const label = makeNodeTag(prefix, remark, "VLESS", "XHTTP", idx, rawEntries.length);
+        const uri =
+          `vless://${encodeURIComponent(serverFacts.uuid)}@${connectHost}:${port}` +
+          `?encryption=none&security=tls&sni=${encodedHost}&type=xhttp&mode=stream-one` +
+          `&host=${encodedHost}&path=${encodedXhttpPath}#${encodeURIComponent(label)}`;
+        nodes.push(Object.freeze({ id: `A-xhttp-${idx}`, protocol: "A", transport: "xhttp", label, uri }));
+      }
+      if (useWs) {
+        const label = makeNodeTag(prefix, remark, "VLESS", "WS", idx, rawEntries.length);
+        const uri =
+          `vless://${encodeURIComponent(serverFacts.uuid)}@${connectHost}:${port}` +
+          `?encryption=none&security=tls&sni=${encodedHost}&type=ws` +
+          `&host=${encodedHost}&path=${encodedWsPath}#${encodeURIComponent(label)}`;
+        nodes.push(Object.freeze({ id: `A-ws-${idx}`, protocol: "A", transport: "ws", label, uri }));
+      }
+    }
+
+    if (serverFacts.hasProtocolB && serverFacts.token) {
+      const encodedToken = encodeURIComponent(serverFacts.token);
+      if (useXhttp) {
+        const label = makeNodeTag(prefix, remark, "Trojan", "XHTTP", idx, rawEntries.length);
+        const uri =
+          `trojan://${encodedToken}@${connectHost}:${port}` +
+          `?security=tls&sni=${encodedHost}&type=xhttp&mode=stream-one` +
+          `&host=${encodedHost}&path=${encodedXhttpPath}#${encodeURIComponent(label)}`;
+        nodes.push(Object.freeze({ id: `B-xhttp-${idx}`, protocol: "B", transport: "xhttp", label, uri }));
+      }
+      if (useWs) {
+        const label = makeNodeTag(prefix, remark, "Trojan", "WS", idx, rawEntries.length);
+        const uri =
+          `trojan://${encodedToken}@${connectHost}:${port}` +
+          `?security=tls&sni=${encodedHost}&type=ws` +
+          `&host=${encodedHost}&path=${encodedWsPath}#${encodeURIComponent(label)}`;
+        nodes.push(Object.freeze({ id: `B-ws-${idx}`, protocol: "B", transport: "ws", label, uri }));
+      }
+    }
+  }
+
+  const plainText = nodes.map((n) => n.uri).join("\n");
+  return Object.freeze({
+    nodes: Object.freeze(nodes),
+    plainText,
+    base64Feed: encodeUtf8Base64(plainText),
+    effectiveWsPath
+  });
+}
+
+export function filterNodes(nodes, filters) {
+  const protocol = filters?.protocol || "all";
+  const transport = filters?.transport || "all";
+  return Object.freeze(
+    nodes.filter(
+      (n) =>
+        (protocol === "all" || n.protocol === protocol) &&
+        (transport === "all" || n.transport === transport)
+    )
+  );
+}
+
+export function buildFeedUrl(origin, feedToken) {
+  if (!origin || !feedToken) return null;
+  const normalizedOrigin = origin.replace(/\/+$/, "");
+  return `${normalizedOrigin}/feed?token=${encodeURIComponent(feedToken)}`;
+}

@@ -1,0 +1,165 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parsePreferredLines, parseEndpointSpec } from "../src/core/address.js";
+import { compileNodes, filterNodes, buildFeedUrl, resolveEffectiveWsPath } from "../src/core/compiler.js";
+import { encodeQrMatrix, renderQrSvg } from "../src/core/qr.js";
+import { createInitialState, createStore } from "../src/core/state.js";
+
+test("parseEndpointSpec handles IPv4, domains, ports, bracketed and bare IPv6", () => {
+  assert.deepEqual(parseEndpointSpec("104.16.1.1"), {
+    ok: true,
+    host: "104.16.1.1",
+    port: 443,
+    isIPv6: false
+  });
+  assert.deepEqual(parseEndpointSpec("cf.example.com:8443"), {
+    ok: true,
+    host: "cf.example.com",
+    port: 8443,
+    isIPv6: false
+  });
+  assert.deepEqual(parseEndpointSpec("[2606:4700::1]:2096"), {
+    ok: true,
+    host: "2606:4700::1",
+    port: 2096,
+    isIPv6: true
+  });
+  assert.deepEqual(parseEndpointSpec("2606:4700::1"), {
+    ok: true,
+    host: "2606:4700::1",
+    port: 443,
+    isIPv6: true
+  });
+  assert.equal(parseEndpointSpec("104.16.1.1:70000").ok, false);
+  assert.equal(parseEndpointSpec("[2606:4700::1").ok, false);
+  assert.equal(parseEndpointSpec("bad host").ok, false);
+});
+
+test("parsePreferredLines extracts remarks and tracks line-level errors", () => {
+  const parsed = parsePreferredLines(
+    [
+      "104.16.1.1:8443#香港 节点",
+      "",
+      "[2606:4700::1]#IPv6节点",
+      "#missing-host",
+      "bad:port"
+    ].join("\n")
+  );
+  assert.equal(parsed.entries.length, 2);
+  assert.equal(parsed.entries[0].host, "104.16.1.1");
+  assert.equal(parsed.entries[0].port, 8443);
+  assert.equal(parsed.entries[0].remark, "香港 节点");
+  assert.equal(parsed.entries[1].isIPv6, true);
+  assert.equal(parsed.errors.length, 2);
+  assert.equal(parsed.errors[0].line, 4);
+  assert.equal(parsed.errors[1].line, 5);
+});
+
+test("compileNodes formats IPv6 brackets, custom ports, UTF-8 remarks, and encoded Trojan tokens", () => {
+  const server = {
+    host: "relay.example.com",
+    wsPath: null,
+    uuid: "11111111-2222-4333-8444-555555555555",
+    token: "p@ss#word?1",
+    hasProtocolA: true,
+    hasProtocolB: true
+  };
+  const parsed = parsePreferredLines("104.16.1.1:8443#香港 节点\n2606:4700::1#V6");
+  const compiled = compileNodes(server, {
+    prefix: "ER",
+    entries: parsed.entries,
+    useXhttp: true,
+    useWs: true,
+    enable0Rtt: true
+  });
+
+  assert.equal(compiled.effectiveWsPath, "/relay");
+  assert.equal(compiled.nodes.length, 8);
+
+  const vlessXhttp = compiled.nodes[0].uri;
+  assert.match(vlessXhttp, /^vless:\/\/11111111-2222-4333-8444-555555555555@104\.16\.1\.1:8443\?/);
+  assert.match(vlessXhttp, /type=xhttp&mode=stream-one/);
+  assert.ok(vlessXhttp.endsWith("#" + encodeURIComponent("ER-香港 节点-VLESS-XHTTP")));
+
+  const trojanWsV6 = compiled.nodes[7].uri;
+  assert.match(trojanWsV6, /^trojan:\/\/p%40ss%23word%3F1@\[2606:4700::1\]:443\?/);
+  assert.match(trojanWsV6, /path=%2Frelay%3Fed%3D2048/);
+
+  const decodedFeed = Buffer.from(compiled.base64Feed, "base64").toString("utf8");
+  assert.equal(decodedFeed, compiled.plainText);
+});
+
+test("filterNodes, resolveEffectiveWsPath, and buildFeedUrl behave deterministically", () => {
+  assert.equal(resolveEffectiveWsPath(null), "/relay");
+  assert.equal(resolveEffectiveWsPath("custom/"), "/custom");
+  assert.equal(buildFeedUrl("https://relay.example/", "a+b"), "https://relay.example/feed?token=a%2Bb");
+  assert.equal(buildFeedUrl("https://relay.example", ""), null);
+
+  const sample = [
+    { id: "1", protocol: "A", transport: "xhttp", label: "a", uri: "u1" },
+    { id: "2", protocol: "B", transport: "ws", label: "b", uri: "u2" }
+  ];
+  assert.equal(filterNodes(sample, { protocol: "A", transport: "all" }).length, 1);
+  assert.equal(filterNodes(sample, { protocol: "all", transport: "ws" }).length, 1);
+});
+
+test("encodeQrMatrix and renderQrSvg generate valid finder/timing patterns up to long URIs", () => {
+  const longUri =
+    "vless://11111111-2222-4333-8444-555555555555@104.16.1.1:443?encryption=none&security=tls&sni=relay.example.com&type=xhttp&mode=stream-one&host=relay.example.com&path=%2Frelay#EdgeRelay-VLESS-XHTTP";
+  const qr = encodeQrMatrix(longUri);
+  assert.ok(qr);
+  assert.ok(qr.version >= 7);
+  // Top-left finder pattern center (3,3) is dark, separator (7,0..7) is light
+  assert.equal(qr.matrix[3][3], 1);
+  assert.equal(qr.matrix[7][3], 0);
+  // Dark module at (4 * version + 9, 8)
+  assert.equal(qr.matrix[4 * qr.version + 9][8], 1);
+
+  const svg = renderQrSvg(longUri);
+  assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+  assert.match(svg, /<path d="M/);
+});
+
+test("store state transitions are pure, immutable, and derive dirty/canSave flags", () => {
+  const store = createStore(createInitialState({ origin: "https://relay.example" }));
+  store.dispatch({
+    type: "CONFIG_LOADED",
+    server: {
+      host: "relay.example",
+      wsPath: "/edge",
+      uuid: "11111111-2222-4333-8444-555555555555",
+      token: "",
+      feedToken: "feed-tk",
+      hasProtocolA: true,
+      hasProtocolB: false,
+      configOk: true,
+      relays: []
+    },
+    config: {
+      nodePrefix: "ER",
+      preferredIps: ["104.16.1.1#HK"],
+      useXhttp: true,
+      useWs: false,
+      enable0Rtt: true
+    }
+  });
+
+  let snap = store.getSnapshot();
+  assert.equal(snap.dirty, false);
+  assert.equal(snap.canSave, true);
+  assert.equal(snap.compiled.nodes.length, 1);
+  assert.equal(snap.feedUrl, "https://relay.example/feed?token=feed-tk");
+
+  snap = store.dispatch({
+    type: "FORM_FIELD_CHANGED",
+    field: "useXhttp",
+    value: false
+  });
+  assert.equal(snap.dirty, true);
+  assert.equal(snap.hasTransport, false);
+  assert.equal(snap.canSave, false);
+
+  snap = store.dispatch({ type: "FORM_FIELD_CHANGED", field: "useWs", value: true });
+  assert.equal(snap.canSave, true);
+  assert.equal(snap.compiled.nodes[0].transport, "ws");
+});
