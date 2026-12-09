@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>EdgePage 控制面板</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card-bg: rgba(22, 28, 45, 0.75);
+      --card-border: rgba(255, 255, 255, 0.08);
+      --input-bg: #111827;
+      --input-border: #374151;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --primary-glow: rgba(59, 130, 246, 0.25);
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --text: #f3f4f6;
+      --text-muted: #9ca3af;
+      --radius: 10px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 24px 16px;
+      line-height: 1.5;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 720px;
+    }
+
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-radius: var(--radius);
+      padding: 28px;
+      margin-bottom: 20px;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.4);
+    }
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--card-border);
+    }
+
+    .header-title {
+      font-size: 1.25rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .badge {
+      display: inline-block;
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 9999px;
+      background: rgba(59, 130, 246, 0.15);
+      color: var(--primary);
+      border: 1px solid rgba(59, 130, 246, 0.3);
+    }
+
+    .form-group {
+      margin-bottom: 18px;
+    }
+
+    label {
+      display: block;
+      font-size: 0.875rem;
+      font-weight: 500;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    .label-hint {
+      font-size: 0.75rem;
+      color: #6b7280;
+      margin-left: 6px;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    input, textarea {
+      width: 100%;
+      background: var(--input-bg);
+      border: 1px solid var(--input-border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 10px 14px;
+      font-size: 0.9rem;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+      outline: none;
+    }
+
+    input:focus, textarea:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px var(--primary-glow);
+    }
+
+    textarea {
+      resize: vertical;
+      min-height: 80px;
+      font-family: monospace;
+      font-size: 0.85rem;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 10px 18px;
+      font-size: 0.875rem;
+      font-weight: 600;
+      border-radius: 6px;
+      border: none;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      text-decoration: none;
+      gap: 6px;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: white;
+      width: 100%;
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-hover);
+    }
+
+    .btn-secondary {
+      background: #1f2937;
+      color: var(--text);
+      border: 1px solid var(--input-border);
+    }
+
+    .btn-secondary:hover {
+      background: #374151;
+    }
+
+    .btn-sm {
+      padding: 6px 12px;
+      font-size: 0.8rem;
+    }
+
+    .btn-danger {
+      background: transparent;
+      color: var(--danger);
+      border: 1px solid rgba(239, 68, 68, 0.3);
+    }
+
+    .btn-danger:hover {
+      background: rgba(239, 68, 68, 0.15);
+    }
+
+    .notice {
+      padding: 12px 14px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      margin-bottom: 18px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .notice-info {
+      background: rgba(59, 130, 246, 0.1);
+      border: 1px solid rgba(59, 130, 246, 0.2);
+      color: #93c5fd;
+    }
+
+    .notice-warning {
+      background: rgba(245, 158, 11, 0.1);
+      border: 1px solid rgba(245, 158, 11, 0.2);
+      color: #fcd34d;
+    }
+
+    .notice-danger {
+      background: rgba(239, 68, 68, 0.1);
+      border: 1px solid rgba(239, 68, 68, 0.2);
+      color: #fca5a5;
+    }
+
+    .feed-box {
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 6px;
+      padding: 14px;
+      margin-top: 14px;
+    }
+
+    .feed-url-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .feed-url-input {
+      font-family: monospace;
+      font-size: 0.85rem;
+      color: #60a5fa;
+    }
+
+    .preview-box {
+      margin-top: 18px;
+      border-top: 1px solid var(--card-border);
+      padding-top: 14px;
+    }
+
+    .preview-title {
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .node-item {
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 6px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      font-family: monospace;
+      font-size: 0.8rem;
+      word-break: break-all;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .node-text {
+      color: #d1d5db;
+    }
+
+    .login-container {
+      max-width: 400px;
+      margin: 80px auto 0;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background: #1f2937;
+      border: 1px solid #374151;
+      color: #f3f4f6;
+      padding: 10px 18px;
+      border-radius: 8px;
+      font-size: 0.875rem;
+      box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.5);
+      opacity: 0;
+      transform: translateY(10px);
+      transition: all 0.2s ease;
+      pointer-events: none;
+      z-index: 1000;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    @media (max-width: 640px) {
+      .grid-2 {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 登录视图 -->
+  <div id="login-view" class="container login-container">
+    <div class="card">
+      <div class="header">
+        <div class="header-title">
+          <span>EdgePage 控制面板</span>
+        </div>
+        <span class="badge">MVP</span>
+      </div>
+      <div id="login-error" class="notice notice-danger hidden"></div>
+      <div id="github-pages-tip" class="notice notice-info hidden">
+        当前直接从 GitHub Pages 访问。若要管理 Worker，请访问您的 Worker 同源地址：<code>https://&lt;your-worker-domain&gt;/admin</code>
+      </div>
+      <form id="login-form">
+        <div class="form-group">
+          <label for="admin-password">管理密码 (ADMIN_TOKEN / TOKEN / UUID)</label>
+          <input type="password" id="admin-password" placeholder="输入控制台密码" required autofocus>
+        </div>
+        <button type="submit" class="btn btn-primary" id="login-btn">登 录</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 管理仪表盘视图 -->
+  <div id="dashboard-view" class="container hidden">
+    <div class="card">
+      <div class="header">
+        <div class="header-title">
+          <span>EdgePage 节点管理</span>
+          <span class="badge" id="host-badge">同源已连接</span>
+        </div>
+        <button type="button" class="btn btn-danger btn-sm" id="logout-btn">退出</button>
+      </div>
+
+      <div class="notice notice-info">
+        修改参数后点击“保存并生成分发”，配置将存入 Worker KV，客户端通过 <code>/feed</code> 实时拉取。
+      </div>
+
+      <form id="config-form">
+        <div class="grid-2">
+          <div class="form-group">
+            <label for="cfg-host">Worker 绑定域名 (SNI / Host)<span class="label-hint">*必填</span></label>
+            <input type="text" id="cfg-host" placeholder="例如 relay.example.com" required>
+          </div>
+          <div class="form-group">
+            <label for="cfg-wspath">接入路径 (WS_PATH)<span class="label-hint">默认 /relay</span></label>
+            <input type="text" id="cfg-wspath" placeholder="/relay" value="/relay">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="cfg-uuid">Protocol A 凭据 (UUID)<span class="label-hint">启用 Protocol A</span></label>
+          <div class="input-row">
+            <input type="text" id="cfg-uuid" placeholder="00000000-0000-0000-0000-000000000000">
+            <button type="button" class="btn btn-secondary btn-sm" id="gen-uuid-btn">随机生成</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="cfg-token">Protocol B 口令 (TOKEN)<span class="label-hint">启用 Protocol B</span></label>
+          <input type="text" id="cfg-token" placeholder="输入口令密钥">
+        </div>
+
+        <div class="form-group">
+          <label for="cfg-preferred">优选 IP 列表 (可选)<span class="label-hint">每行一个 IP，自动批量扩展节点</span></label>
+          <textarea id="cfg-preferred" placeholder="留空默认仅使用 Worker 域名直连&#10;104.16.0.1&#10;104.17.0.1"></textarea>
+        </div>
+
+        <button type="submit" class="btn btn-primary" id="save-btn">保存并生成分发</button>
+      </form>
+
+      <!-- 分发链接展示区 -->
+      <div id="feed-section" class="feed-box hidden">
+        <label>客户端一键拉取链接 (/feed)</label>
+        <div class="feed-url-row">
+          <input type="text" id="feed-url-input" class="feed-url-input" readonly>
+          <button type="button" class="btn btn-secondary btn-sm" id="copy-feed-btn">复制链接</button>
+        </div>
+      </div>
+
+      <!-- 节点预览区 -->
+      <div id="preview-section" class="preview-box hidden">
+        <div class="preview-title">
+          <span>包含的节点列表 (<span id="node-count">0</span>)</span>
+          <button type="button" class="btn btn-secondary btn-sm" id="copy-all-btn">复制全部链接</button>
+        </div>
+        <div id="nodes-list"></div>
+      </div>
+
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    (function() {
+      // 动态确定 API 基础前缀
+      const pathname = window.location.pathname.replace(/\/+$/, '') || '';
+      const apiBase = pathname.endsWith('/admin') ? pathname + '/api' : '/admin/api';
+      const isDirectGitHubPages = window.location.hostname.includes('github.io');
+
+      // DOM 元素
+      const loginView = document.getElementById('login-view');
+      const dashboardView = document.getElementById('dashboard-view');
+      const loginForm = document.getElementById('login-form');
+      const loginPassword = document.getElementById('admin-password');
+      const loginError = document.getElementById('login-error');
+      const loginBtn = document.getElementById('login-btn');
+      const githubPagesTip = document.getElementById('github-pages-tip');
+      const logoutBtn = document.getElementById('logout-btn');
+
+      const configForm = document.getElementById('config-form');
+      const cfgHost = document.getElementById('cfg-host');
+      const cfgWsPath = document.getElementById('cfg-wspath');
+      const cfgUuid = document.getElementById('cfg-uuid');
+      const cfgToken = document.getElementById('cfg-token');
+      const cfgPreferred = document.getElementById('cfg-preferred');
+      const genUuidBtn = document.getElementById('gen-uuid-btn');
+      const saveBtn = document.getElementById('save-btn');
+
+      const feedSection = document.getElementById('feed-section');
+      const feedUrlInput = document.getElementById('feed-url-input');
+      const copyFeedBtn = document.getElementById('copy-feed-btn');
+      const previewSection = document.getElementById('preview-section');
+      const nodeCount = document.getElementById('node-count');
+      const nodesList = document.getElementById('nodes-list');
+      const copyAllBtn = document.getElementById('copy-all-btn');
+      const toast = document.getElementById('toast');
+
+      let currentGeneratedNodes = [];
+
+      function showToast(msg) {
+        toast.textContent = msg;
+        toast.classList.add('show');
+        setTimeout(() => toast.classList.remove('show'), 2500);
+      }
+
+      function toBase64Utf8(str) {
+        return btoa(encodeURIComponent(str).replace(/%([0-9A-F]{2})/g, function(_, p1) {
+          return String.fromCharCode(parseInt(p1, 16));
+        }));
+      }
+
+      function generateUUID() {
+        if (crypto.randomUUID) return crypto.randomUUID();
+        return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+          const r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
+          return v.toString(16);
+        });
+      }
+
+      // 实时计算客户端节点链接列表
+      function compileNodes() {
+        const host = cfgHost.value.trim() || window.location.hostname;
+        const rawPath = cfgWsPath.value.trim() || '/relay';
+        const wsPath = rawPath.startsWith('/') ? rawPath : '/' + rawPath;
+        const uuid = cfgUuid.value.trim();
+        const token = cfgToken.value.trim();
+
+        const rawIps = cfgPreferred.value.split('\n').map(s => s.trim()).filter(Boolean);
+        const targetIps = rawIps.length > 0 ? rawIps : [host];
+
+        const nodes = [];
+        const encodedXhttpPath = encodeURIComponent(wsPath);
+        const encodedWsPath = encodeURIComponent(wsPath + '?ed=2048');
+
+        targetIps.forEach((ip, idx) => {
+          const ipLabel = rawIps.length > 0 ? `-${idx + 1}` : '';
+
+          if (uuid) {
+            // Protocol A XHTTP stream-one
+            nodes.push(`vless://${uuid}@${ip}:443?encryption=none&security=tls&sni=${host}&type=xhttp&mode=stream-one&host=${host}&path=${encodedXhttpPath}#EdgeRelay-A-XHTTP${ipLabel}`);
+            // Protocol A WebSocket
+            nodes.push(`vless://${uuid}@${ip}:443?encryption=none&security=tls&sni=${host}&type=ws&host=${host}&path=${encodedWsPath}#EdgeRelay-A-WS${ipLabel}`);
+          }
+
+          if (token) {
+            // Protocol B XHTTP stream-one
+            nodes.push(`trojan://${token}@${ip}:443?security=tls&sni=${host}&type=xhttp&mode=stream-one&host=${host}&path=${encodedXhttpPath}#EdgeRelay-B-XHTTP${ipLabel}`);
+            // Protocol B WebSocket
+            nodes.push(`trojan://${token}@${ip}:443?security=tls&sni=${host}&type=ws&host=${host}&path=${encodedWsPath}#EdgeRelay-B-WS${ipLabel}`);
+          }
+        });
+
+        currentGeneratedNodes = nodes;
+        renderPreview();
+        return nodes;
+      }
+
+      function renderPreview() {
+        if (currentGeneratedNodes.length === 0) {
+          previewSection.classList.add('hidden');
+          return;
+        }
+
+        previewSection.classList.remove('hidden');
+        nodeCount.textContent = currentGeneratedNodes.length;
+        nodesList.innerHTML = '';
+
+        currentGeneratedNodes.forEach(link => {
+          const item = document.createElement('div');
+          item.className = 'node-item';
+
+          const text = document.createElement('span');
+          text.className = 'node-text';
+          text.textContent = link;
+
+          const copyBtn = document.createElement('button');
+          copyBtn.className = 'btn btn-secondary btn-sm';
+          copyBtn.textContent = '复制';
+          copyBtn.onclick = () => {
+            navigator.clipboard.writeText(link).then(() => showToast('已复制单节点链接'));
+          };
+
+          item.appendChild(text);
+          item.appendChild(copyBtn);
+          nodesList.appendChild(item);
+        });
+      }
+
+      function updateFeedUrl() {
+        const host = cfgHost.value.trim() || window.location.hostname;
+        const token = cfgToken.value.trim() || cfgUuid.value.trim() || '';
+        const port = window.location.port ? `:${window.location.port}` : '';
+        const proto = window.location.protocol;
+        const feedUrl = `${proto}//${host}${port}/feed?token=${encodeURIComponent(token)}`;
+
+        feedUrlInput.value = feedUrl;
+        feedSection.classList.remove('hidden');
+      }
+
+      // 初始化：检查登录状态
+      async function checkAuthStatus() {
+        if (isDirectGitHubPages) {
+          githubPagesTip.classList.remove('hidden');
+          cfgHost.value = '';
+          return;
+        }
+
+        try {
+          const res = await fetch(apiBase + '/status');
+          const data = await res.json();
+          if (data && data.authenticated) {
+            showDashboard();
+            loadStoredConfig();
+          } else {
+            showLogin();
+          }
+        } catch {
+          showLogin();
+        }
+      }
+
+      function showLogin() {
+        loginView.classList.remove('hidden');
+        dashboardView.classList.add('hidden');
+      }
+
+      function showDashboard() {
+        loginView.classList.add('hidden');
+        dashboardView.classList.remove('hidden');
+        if (!cfgHost.value) {
+          cfgHost.value = window.location.hostname;
+        }
+      }
+
+      async function loadStoredConfig() {
+        try {
+          const res = await fetch(apiBase + '/config');
+          if (!res.ok) return;
+          const data = await res.json();
+          if (data && data.config) {
+            const c = data.config;
+            if (c.host) cfgHost.value = c.host;
+            if (c.wsPath) cfgWsPath.value = c.wsPath;
+            if (c.uuid) cfgUuid.value = c.uuid;
+            if (c.token) cfgToken.value = c.token;
+            if (Array.isArray(c.preferredIps)) cfgPreferred.value = c.preferredIps.join('\n');
+            compileNodes();
+            updateFeedUrl();
+          }
+        } catch (e) {
+          console.error('加载已有配置失败', e);
+        }
+      }
+
+      // 事件监听
+      loginForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        loginError.classList.add('hidden');
+        loginBtn.disabled = true;
+        loginBtn.textContent = '登录中...';
+
+        try {
+          const res = await fetch(apiBase + '/login', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ password: loginPassword.value })
+          });
+          const data = await res.json();
+          if (res.ok && data.ok) {
+            loginPassword.value = '';
+            showDashboard();
+            await loadStoredConfig();
+            showToast('登录成功');
+          } else {
+            loginError.textContent = data.error === 'invalid_credentials' ? '密码不正确' : '登录失败';
+            loginError.classList.remove('hidden');
+          }
+        } catch (err) {
+          loginError.textContent = '网络错误，请确认当前访问的是 Worker 同源路径';
+          loginError.classList.remove('hidden');
+        } finally {
+          loginBtn.disabled = false;
+          loginBtn.textContent = '登 录';
+        }
+      });
+
+      logoutBtn.addEventListener('click', async () => {
+        try {
+          await fetch(apiBase + '/logout', { method: 'POST' });
+        } catch {}
+        showLogin();
+        showToast('已退出登录');
+      });
+
+      genUuidBtn.addEventListener('click', () => {
+        cfgUuid.value = generateUUID();
+        compileNodes();
+        showToast('已生成新 UUID');
+      });
+
+      [cfgHost, cfgWsPath, cfgUuid, cfgToken, cfgPreferred].forEach(el => {
+        el.addEventListener('input', () => compileNodes());
+      });
+
+      configForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const nodes = compileNodes();
+        if (nodes.length === 0) {
+          showToast('请至少填写 UUID 或口令');
+          return;
+        }
+
+        saveBtn.disabled = true;
+        saveBtn.textContent = '保存中...';
+
+        const base64Content = toBase64Utf8(nodes.join('\n'));
+        const payload = {
+          config: {
+            host: cfgHost.value.trim(),
+            wsPath: cfgWsPath.value.trim(),
+            uuid: cfgUuid.value.trim(),
+            token: cfgToken.value.trim(),
+            preferredIps: cfgPreferred.value.split('\n').map(s => s.trim()).filter(Boolean)
+          },
+          feeds: {
+            default: base64Content
+          }
+        };
+
+        try {
+          const res = await fetch(apiBase + '/save', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          const data = await res.json();
+          if (res.ok && data.ok) {
+            updateFeedUrl();
+            showToast('已保存到 KV，客户端分发已就绪');
+          } else {
+            showToast('保存失败: ' + (data.error || '未知错误'));
+          }
+        } catch (err) {
+          showToast('保存请求失败');
+        } finally {
+          saveBtn.disabled = false;
+          saveBtn.textContent = '保存并生成分发';
+        }
+      });
+
+      copyFeedBtn.addEventListener('click', () => {
+        navigator.clipboard.writeText(feedUrlInput.value).then(() => showToast('已复制 /feed 拉取链接'));
+      });
+
+      copyAllBtn.addEventListener('click', () => {
+        if (currentGeneratedNodes.length > 0) {
+          navigator.clipboard.writeText(currentGeneratedNodes.join('\n')).then(() => showToast('已复制全部明文链接'));
+        }
+      });
+
+      checkAuthStatus();
+    })();
+  </script>
+</body>
+</html>
