@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parsePreferredLines, parseEndpointSpec } from "../src/core/address.js";
+import { classifyHost, parsePreferredLines, parseEndpointSpec } from "../src/core/address.js";
 import { compileNodes, filterNodes, buildFeedUrl, resolveEffectiveWsPath } from "../src/core/compiler.js";
 import { encodeQrMatrix, renderQrSvg } from "../src/core/qr.js";
 import {
@@ -54,8 +54,13 @@ test("parsePreferredLines extracts remarks and tracks line-level errors", () => 
   assert.equal(parsed.entries.length, 2);
   assert.equal(parsed.entries[0].host, "104.16.1.1");
   assert.equal(parsed.entries[0].port, 8443);
+  assert.equal(parsed.entries[0].kind, "ipv4");
   assert.equal(parsed.entries[0].remark, "香港 节点");
   assert.equal(parsed.entries[1].isIPv6, true);
+  assert.equal(parsed.entries[1].kind, "ipv6");
+  assert.equal(classifyHost("cf.example.com"), "domain");
+  assert.equal(classifyHost("1.1.1.1"), "ipv4");
+  assert.equal(classifyHost("2606:4700::1"), "ipv6");
   assert.equal(parsed.errors.length, 2);
   assert.equal(parsed.errors[0].line, 4);
   assert.equal(parsed.errors[1].line, 5);
@@ -213,6 +218,64 @@ test("store derives visiblePlainText for filters and enforces backend payload li
   const cfg = buildSaveConfig(snap.form);
   assert.equal(cfg.preferredIps.length, 700);
   assert.equal(cfg.nodePrefix, "ER");
+  assert.equal(cfg.useProtocolA, true);
+  assert.equal(cfg.useIpv6, true);
+});
+
+test("Protocol and Address dimensions filter compiled feed, guard canSave, and reset stale Distribution filters", () => {
+  const store = createStore(createInitialState({ origin: "https://relay.example" }));
+  store.dispatch({
+    type: "CONFIG_LOADED",
+    server: {
+      host: "relay.example",
+      wsPath: "/edge",
+      uuid: "11111111-2222-4333-8444-555555555555",
+      token: "tok",
+      feedToken: "feed-tk",
+      hasProtocolA: true,
+      hasProtocolB: true,
+      configOk: true,
+      relays: []
+    },
+    config: {
+      nodePrefix: "ER",
+      preferredIps: ["104.16.1.1#V4", "[2606:4700::1]#V6", "cf.example.com#DOM"],
+      useXhttp: true,
+      useWs: true,
+      enable0Rtt: true
+    }
+  });
+
+  let snap = store.getSnapshot();
+  assert.equal(snap.dirty, false);
+  assert.equal(snap.compiled.nodes.length, 12);
+
+  snap = store.dispatch({ type: "FILTER_CHANGED", field: "protocol", value: "B" });
+  assert.equal(snap.visibleNodes.length, 6);
+
+  // Disabling Trojan clears stale Distribution filter "B" -> "all" and halves compiled feed
+  snap = store.dispatch({ type: "FORM_FIELD_CHANGED", field: "useProtocolB", value: false });
+  assert.equal(snap.compiled.nodes.length, 6);
+  assert.equal(snap.filters.protocol, "all");
+  assert.equal(snap.visibleNodes.length, 6);
+
+  // Disabling both protocols blocks saving
+  snap = store.dispatch({ type: "FORM_FIELD_CHANGED", field: "useProtocolA", value: false });
+  assert.equal(snap.hasProtocolSelection, false);
+  assert.equal(snap.canSave, false);
+
+  // Re-enable VLESS and filter out IPv6 + Domain -> only IPv4 remains
+  store.dispatch({ type: "FORM_FIELD_CHANGED", field: "useProtocolA", value: true });
+  store.dispatch({ type: "FORM_FIELD_CHANGED", field: "useIpv6", value: false });
+  snap = store.dispatch({ type: "FORM_FIELD_CHANGED", field: "useDomain", value: false });
+  assert.equal(snap.compiled.nodes.length, 2);
+  assert.ok(snap.compiled.nodes.every((n) => n.uri.includes("@104.16.1.1:443")));
+
+  // Filtering out IPv4 too yields 0 matching endpoints and disables saving
+  snap = store.dispatch({ type: "FORM_FIELD_CHANGED", field: "useIpv4", value: false });
+  assert.equal(snap.hasAddressSelection, false);
+  assert.equal(snap.compiled.nodes.length, 0);
+  assert.equal(snap.canSave, false);
 });
 
 test("summarizeUsage and store usage transitions compute quota percentages, tiers, and reset window", () => {

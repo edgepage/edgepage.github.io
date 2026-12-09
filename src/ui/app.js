@@ -41,10 +41,17 @@ const dom = {
   cfgPrefix: document.getElementById("cfg-prefix"),
   cfgPreferred: document.getElementById("cfg-preferred"),
   preferredErrors: document.getElementById("preferred-errors"),
+  chkProtoA: document.getElementById("chk-proto-a"),
+  chkProtoB: document.getElementById("chk-proto-b"),
+  protocolError: document.getElementById("protocol-error"),
   chkXhttp: document.getElementById("chk-xhttp"),
   chkWs: document.getElementById("chk-ws"),
   chk0Rtt: document.getElementById("chk-0rtt"),
   transportError: document.getElementById("transport-error"),
+  chkIpv4: document.getElementById("chk-ipv4"),
+  chkIpv6: document.getElementById("chk-ipv6"),
+  chkDomain: document.getElementById("chk-domain"),
+  addressError: document.getElementById("address-error"),
   payloadError: document.getElementById("payload-error"),
   saveError: document.getElementById("save-error"),
   saveBtn: document.getElementById("save-btn"),
@@ -89,9 +96,14 @@ const TEXT_FIELDS = [
 ];
 
 const TOGGLE_FIELDS = [
+  ["useProtocolA", dom.chkProtoA],
+  ["useProtocolB", dom.chkProtoB],
   ["useXhttp", dom.chkXhttp],
   ["useWs", dom.chkWs],
-  ["enable0Rtt", dom.chk0Rtt]
+  ["enable0Rtt", dom.chk0Rtt],
+  ["useIpv4", dom.chkIpv4],
+  ["useIpv6", dom.chkIpv6],
+  ["useDomain", dom.chkDomain]
 ];
 
 const FILTER_FIELDS = [
@@ -335,6 +347,12 @@ function renderForm(snapshot) {
   for (const [field, el] of TOGGLE_FIELDS) {
     el.checked = snapshot.form[field];
   }
+  const serverHasA = Boolean(snapshot.server.hasProtocolA && snapshot.server.uuid);
+  const serverHasB = Boolean(snapshot.server.hasProtocolB && snapshot.server.token);
+  dom.chkProtoA.disabled = !serverHasA;
+  dom.chkProtoA.checked = serverHasA && snapshot.form.useProtocolA;
+  dom.chkProtoB.disabled = !serverHasB;
+  dom.chkProtoB.checked = serverHasB && snapshot.form.useProtocolB;
   dom.chk0Rtt.disabled = !snapshot.form.useWs;
 
   const lineErrors = snapshot.parsedPreferred.errors;
@@ -355,7 +373,19 @@ function renderForm(snapshot) {
     dom.preferredErrors.replaceChildren();
   }
 
+  setVisible(dom.protocolError, snapshot.configLoaded && snapshot.hasAnyProtocol && !snapshot.hasProtocolSelection);
   setVisible(dom.transportError, !snapshot.hasTransport);
+  const addrError = !snapshot.hasAddressSelection
+    ? "Select at least one address type."
+    : snapshot.configLoaded &&
+        snapshot.hasProtocolSelection &&
+        snapshot.hasTransport &&
+        snapshot.parsedPreferred.errors.length === 0 &&
+        snapshot.compiled.nodes.length === 0
+      ? "No endpoints match the selected address types."
+      : "";
+  setVisible(dom.addressError, Boolean(addrError));
+  dom.addressError.textContent = addrError;
 
   const limits = snapshot.payloadLimits;
   dom.payloadMeter.textContent = `Feed ${formatKiB(limits.feedBytes)} / ${formatKiB(limits.maxFeedBytes)}`;
@@ -384,7 +414,18 @@ function renderDistribution(snapshot) {
     dom.qrFeedBtn.disabled = true;
   }
 
+  const optionActive = {
+    protocol: { A: snapshot.activeProtocolA, B: snapshot.activeProtocolB },
+    transport: { xhttp: snapshot.form.useXhttp, ws: snapshot.form.useWs }
+  };
   for (const [field, el] of FILTER_FIELDS) {
+    const activeMap = optionActive[field];
+    for (const opt of el.options) {
+      if (opt.value === "all") continue;
+      const active = Boolean(activeMap[opt.value]);
+      opt.disabled = !active;
+      opt.hidden = !active;
+    }
     el.value = snapshot.filters[field];
   }
 

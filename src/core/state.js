@@ -10,19 +10,20 @@ const TEXT_ENCODER = new TextEncoder();
 const DEFAULT_FORM = Object.freeze({
   prefix: "",
   preferredText: "",
+  useProtocolA: true,
+  useProtocolB: true,
   useXhttp: true,
   useWs: true,
-  enable0Rtt: true
+  enable0Rtt: true,
+  useIpv4: true,
+  useIpv6: true,
+  useDomain: true
 });
 
+const FORM_KEYS = Object.keys(DEFAULT_FORM);
+
 function formsEqual(a, b) {
-  return (
-    a.prefix === b.prefix &&
-    a.preferredText === b.preferredText &&
-    a.useXhttp === b.useXhttp &&
-    a.useWs === b.useWs &&
-    a.enable0Rtt === b.enable0Rtt
-  );
+  return FORM_KEYS.every((k) => a[k] === b[k]);
 }
 
 export function buildSaveConfig(form) {
@@ -32,9 +33,14 @@ export function buildSaveConfig(form) {
       .split(/\r?\n/)
       .map((s) => s.trim())
       .filter(Boolean),
+    useProtocolA: form.useProtocolA,
+    useProtocolB: form.useProtocolB,
     useXhttp: form.useXhttp,
     useWs: form.useWs,
-    enable0Rtt: form.enable0Rtt
+    enable0Rtt: form.enable0Rtt,
+    useIpv4: form.useIpv4,
+    useIpv6: form.useIpv6,
+    useDomain: form.useDomain
   };
 }
 
@@ -43,22 +49,47 @@ function deriveState(base) {
   const compiled = compileNodes(base.server, {
     prefix: base.form.prefix,
     entries: parsedPreferred.entries,
+    useProtocolA: base.form.useProtocolA,
+    useProtocolB: base.form.useProtocolB,
     useXhttp: base.form.useXhttp,
     useWs: base.form.useWs,
-    enable0Rtt: base.form.enable0Rtt
+    enable0Rtt: base.form.enable0Rtt,
+    useIpv4: base.form.useIpv4,
+    useIpv6: base.form.useIpv6,
+    useDomain: base.form.useDomain
   });
-  const allFilters = base.filters.protocol === "all" && base.filters.transport === "all";
-  const visibleNodes = allFilters ? compiled.nodes : filterNodes(compiled.nodes, base.filters);
+
+  const serverHasA = Boolean(base.server.hasProtocolA && base.server.uuid);
+  const serverHasB = Boolean(base.server.hasProtocolB && base.server.token);
+  const hasAnyProtocol = serverHasA || serverHasB;
+  const activeProtocolA = serverHasA && base.form.useProtocolA;
+  const activeProtocolB = serverHasB && base.form.useProtocolB;
+  const hasProtocolSelection = activeProtocolA || activeProtocolB;
+  const hasTransport = base.form.useXhttp || base.form.useWs;
+  const hasAddressSelection = base.form.useIpv4 || base.form.useIpv6 || base.form.useDomain;
+
+  const protoFilter =
+    (base.filters.protocol === "A" && !activeProtocolA) ||
+    (base.filters.protocol === "B" && !activeProtocolB)
+      ? "all"
+      : base.filters.protocol;
+  const transFilter =
+    (base.filters.transport === "xhttp" && !base.form.useXhttp) ||
+    (base.filters.transport === "ws" && !base.form.useWs)
+      ? "all"
+      : base.filters.transport;
+  const filters =
+    protoFilter === base.filters.protocol && transFilter === base.filters.transport
+      ? base.filters
+      : Object.freeze({ protocol: protoFilter, transport: transFilter });
+
+  const allFilters = filters.protocol === "all" && filters.transport === "all";
+  const visibleNodes = allFilters ? compiled.nodes : filterNodes(compiled.nodes, filters);
   const visiblePlainText = allFilters
     ? compiled.plainText
     : visibleNodes.map((n) => n.uri).join("\n");
 
   const dirty = !formsEqual(base.form, base.savedForm);
-  const hasTransport = base.form.useXhttp || base.form.useWs;
-  const hasAnyProtocol = Boolean(
-    (base.server.hasProtocolA && base.server.uuid) ||
-      (base.server.hasProtocolB && base.server.token)
-  );
 
   const configBytes = TEXT_ENCODER.encode(JSON.stringify(buildSaveConfig(base.form), null, 2)).length;
   const feedBytes = compiled.base64Feed.length;
@@ -75,8 +106,9 @@ function deriveState(base) {
   const canSave =
     !base.saving &&
     parsedPreferred.errors.length === 0 &&
+    hasProtocolSelection &&
     hasTransport &&
-    hasAnyProtocol &&
+    hasAddressSelection &&
     compiled.nodes.length > 0 &&
     !payloadTooLarge;
   const feedUrl = buildFeedUrl(base.origin, base.server.feedToken);
@@ -84,12 +116,17 @@ function deriveState(base) {
 
   return Object.freeze({
     ...base,
+    filters,
     parsedPreferred,
     compiled,
     visibleNodes,
     visiblePlainText,
     dirty,
+    activeProtocolA,
+    activeProtocolB,
+    hasProtocolSelection,
     hasTransport,
+    hasAddressSelection,
     hasAnyProtocol,
     payloadLimits,
     payloadTooLarge,
@@ -191,13 +228,19 @@ export function reduceState(state, command) {
       });
 
       const rawCfg = command.config;
+      const boolOrTrue = (key) => (typeof rawCfg[key] === "boolean" ? rawCfg[key] : true);
       const loadedForm = rawCfg
         ? Object.freeze({
             prefix: typeof rawCfg.nodePrefix === "string" ? rawCfg.nodePrefix : "",
             preferredText: Array.isArray(rawCfg.preferredIps) ? rawCfg.preferredIps.join("\n") : "",
-            useXhttp: typeof rawCfg.useXhttp === "boolean" ? rawCfg.useXhttp : true,
-            useWs: typeof rawCfg.useWs === "boolean" ? rawCfg.useWs : true,
-            enable0Rtt: typeof rawCfg.enable0Rtt === "boolean" ? rawCfg.enable0Rtt : true
+            useProtocolA: boolOrTrue("useProtocolA"),
+            useProtocolB: boolOrTrue("useProtocolB"),
+            useXhttp: boolOrTrue("useXhttp"),
+            useWs: boolOrTrue("useWs"),
+            enable0Rtt: boolOrTrue("enable0Rtt"),
+            useIpv4: boolOrTrue("useIpv4"),
+            useIpv6: boolOrTrue("useIpv6"),
+            useDomain: boolOrTrue("useDomain")
           })
         : state.savedForm;
 

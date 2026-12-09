@@ -47,6 +47,12 @@ export function isValidHostname(input) {
   return true;
 }
 
+export function classifyHost(input) {
+  if (isValidIPv6(input)) return "ipv6";
+  if (isValidIPv4(input)) return "ipv4";
+  return "domain";
+}
+
 export function formatEndpointHost(host, isIPv6) {
   return isIPv6 ? `[${host}]` : host;
 }
@@ -132,6 +138,7 @@ export function parsePreferredLines(rawText) {
         host: parsed.host,
         port: parsed.port,
         isIPv6: parsed.isIPv6,
+        kind: parsed.isIPv6 ? "ipv6" : isValidIPv4(parsed.host) ? "ipv4" : "domain",
         remark
       })
     );

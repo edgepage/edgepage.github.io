@@ -1,4 +1,4 @@
-import { formatEndpointHost, isValidIPv6 } from "./address.js";
+import { classifyHost, formatEndpointHost, isValidIPv6 } from "./address.js";
 
 const TEXT_ENCODER = new TextEncoder();
 
@@ -61,9 +61,18 @@ export function compileNodes(serverFacts, options) {
         ];
 
   const prefix = typeof options?.prefix === "string" ? options.prefix.trim() : "";
+  const useProtocolA = options?.useProtocolA !== false;
+  const useProtocolB = options?.useProtocolB !== false;
   const useXhttp = Boolean(options?.useXhttp);
   const useWs = Boolean(options?.useWs);
   const enable0Rtt = options?.enable0Rtt !== false;
+  const allowKind = {
+    ipv4: options?.useIpv4 !== false,
+    ipv6: options?.useIpv6 !== false,
+    domain: options?.useDomain !== false
+  };
+
+  const entries = rawEntries.filter((entry) => allowKind[entry.kind || classifyHost(entry.host)] !== false);
 
   const encodedHost = encodeURIComponent(host);
   const encodedXhttpPath = encodeURIComponent(effectiveWsPath);
@@ -71,15 +80,15 @@ export function compileNodes(serverFacts, options) {
 
   const nodes = [];
 
-  for (let idx = 0; idx < rawEntries.length; idx++) {
-    const entry = rawEntries[idx];
+  for (let idx = 0; idx < entries.length; idx++) {
+    const entry = entries[idx];
     const connectHost = formatEndpointHost(entry.host, entry.isIPv6);
     const port = entry.port || 443;
     const remark = entry.remark || "";
 
-    if (serverFacts.hasProtocolA && serverFacts.uuid) {
+    if (useProtocolA && serverFacts.hasProtocolA && serverFacts.uuid) {
       if (useXhttp) {
-        const label = makeNodeTag(prefix, remark, "VLESS", "XHTTP", idx, rawEntries.length);
+        const label = makeNodeTag(prefix, remark, "VLESS", "XHTTP", idx, entries.length);
         const uri =
           `vless://${encodeURIComponent(serverFacts.uuid)}@${connectHost}:${port}` +
           `?encryption=none&security=tls&sni=${encodedHost}&type=xhttp&mode=stream-one` +
@@ -87,7 +96,7 @@ export function compileNodes(serverFacts, options) {
         nodes.push(Object.freeze({ id: `A-xhttp-${idx}`, protocol: "A", transport: "xhttp", label, uri }));
       }
       if (useWs) {
-        const label = makeNodeTag(prefix, remark, "VLESS", "WS", idx, rawEntries.length);
+        const label = makeNodeTag(prefix, remark, "VLESS", "WS", idx, entries.length);
         const uri =
           `vless://${encodeURIComponent(serverFacts.uuid)}@${connectHost}:${port}` +
           `?encryption=none&security=tls&sni=${encodedHost}&type=ws` +
@@ -96,10 +105,10 @@ export function compileNodes(serverFacts, options) {
       }
     }
 
-    if (serverFacts.hasProtocolB && serverFacts.token) {
+    if (useProtocolB && serverFacts.hasProtocolB && serverFacts.token) {
       const encodedToken = encodeURIComponent(serverFacts.token);
       if (useXhttp) {
-        const label = makeNodeTag(prefix, remark, "Trojan", "XHTTP", idx, rawEntries.length);
+        const label = makeNodeTag(prefix, remark, "Trojan", "XHTTP", idx, entries.length);
         const uri =
           `trojan://${encodedToken}@${connectHost}:${port}` +
           `?security=tls&sni=${encodedHost}&type=xhttp&mode=stream-one` +
@@ -107,7 +116,7 @@ export function compileNodes(serverFacts, options) {
         nodes.push(Object.freeze({ id: `B-xhttp-${idx}`, protocol: "B", transport: "xhttp", label, uri }));
       }
       if (useWs) {
-        const label = makeNodeTag(prefix, remark, "Trojan", "WS", idx, rawEntries.length);
+        const label = makeNodeTag(prefix, remark, "Trojan", "WS", idx, entries.length);
         const uri =
           `trojan://${encodedToken}@${connectHost}:${port}` +
           `?security=tls&sni=${encodedHost}&type=ws` +
