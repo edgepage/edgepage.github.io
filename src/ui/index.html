@@ -1,170 +1,183 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>EdgePage 控制台</title>
+  <title>EdgePage</title>
   <!-- __INLINE_STYLE__ -->
 </head>
 
 <body>
   <main class="shell">
     <section id="checking-view" class="panel center-panel">
-      <p class="muted">正在验证会话…</p>
+      <p class="muted">Checking session…</p>
     </section>
 
     <section id="standalone-view" class="panel center-panel hidden">
-      <header class="bar">
+      <header class="card-bar">
         <h1 class="title">EdgePage</h1>
-        <span class="badge">静态托管源</span>
+        <span class="badge">Static Origin</span>
       </header>
       <p class="banner banner-info">
-        当前直接访问 GitHub Pages 静态源站。请在 EdgeRelay Worker 中配置
-        <code>UI_ORIGIN</code>、<code>ADMIN_TOKEN</code> 并绑定 <code>KV</code>，然后访问
-        <code>https://&lt;your-worker&gt;/admin</code>。
+        This static origin must be served via your EdgeRelay Worker. Configure
+        <code>UI_ORIGIN</code>, <code>ADMIN_TOKEN</code>, and bind <code>KV</code>, then open
+        <code>https://&lt;your-worker&gt;/admin</code>.
       </p>
     </section>
 
     <section id="login-view" class="panel center-panel hidden">
-      <header class="bar">
+      <header class="card-bar">
         <h1 class="title">EdgePage</h1>
       </header>
       <div id="login-error" class="banner banner-danger hidden" role="alert"></div>
       <form id="login-form" class="stack">
         <div class="field">
-          <label for="admin-password">管理密码</label>
-          <input type="password" id="admin-password" autocomplete="current-password" placeholder="输入 ADMIN_TOKEN"
+          <label for="admin-password">Admin Token</label>
+          <input type="password" id="admin-password" autocomplete="current-password" placeholder="Enter ADMIN_TOKEN"
             required>
         </div>
-        <button type="submit" class="btn btn-primary" id="login-btn">登录</button>
+        <button type="submit" class="btn btn-primary" id="login-btn">Sign In</button>
       </form>
     </section>
 
-    <section id="dashboard-view" class="stack hidden">
-      <div class="panel">
-        <header class="bar">
-          <div class="bar-left">
-            <h1 class="title">EdgePage</h1>
-            <span id="dirty-badge" class="badge badge-warn hidden">未保存</span>
-            <span id="pop-badge" class="badge hidden"></span>
-          </div>
-          <div class="bar-actions">
-            <button type="button" class="btn btn-secondary btn-sm" id="diag-btn">诊断</button>
-            <button type="button" class="btn btn-danger btn-sm" id="logout-btn">退出</button>
-          </div>
-        </header>
+    <div id="dashboard-view" class="dashboard hidden">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1 class="brand">EdgePage</h1>
+          <span id="dirty-badge" class="badge badge-warn hidden">Unsaved</span>
+          <span id="pop-badge" class="badge hidden"></span>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="diag-btn">Diagnostics</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="logout-btn">Sign Out</button>
+        </div>
+      </header>
 
-        <div id="server-alert" class="banner banner-danger hidden" role="alert"></div>
+      <div class="workspace">
+        <section class="panel stack" aria-label="Configuration">
+          <header class="card-bar">
+            <h2 class="section-title">Configuration</h2>
+          </header>
 
-        <dl class="facts" aria-label="服务端运行时状态">
-          <div class="fact fact-host">
-            <dt>域名</dt>
-            <dd><code id="fact-host">-</code></dd>
-          </div>
-          <div class="fact fact-path">
-            <dt>路径</dt>
-            <dd><code id="fact-wspath">-</code></dd>
-          </div>
-          <div class="fact">
-            <dt>VLESS</dt>
-            <dd><code id="fact-proto-a">-</code></dd>
-          </div>
-          <div class="fact">
-            <dt>Trojan</dt>
-            <dd><code id="fact-proto-b">-</code></dd>
-          </div>
-          <div class="fact">
-            <dt>回落上游</dt>
-            <dd><code id="fact-relays">-</code></dd>
-          </div>
-        </dl>
+          <div id="server-alert" class="banner banner-danger hidden" role="alert"></div>
 
-        <section id="diag-panel" class="subpanel hidden" aria-label="连通性诊断">
-          <div class="subbar">
-            <strong>边缘与上游诊断</strong>
-            <span id="diag-summary" class="muted"></span>
-          </div>
-          <div id="diag-error" class="banner banner-danger hidden"></div>
-          <ul id="diag-list" class="diag-list"></ul>
+          <dl class="facts" aria-label="Runtime status">
+            <div class="fact fact-host">
+              <dt>Host</dt>
+              <dd><code id="fact-host">-</code></dd>
+            </div>
+            <div class="fact fact-path">
+              <dt>Path</dt>
+              <dd><code id="fact-wspath">-</code></dd>
+            </div>
+            <div class="fact">
+              <dt>VLESS</dt>
+              <dd><code id="fact-proto-a">-</code></dd>
+            </div>
+            <div class="fact">
+              <dt>Trojan</dt>
+              <dd><code id="fact-proto-b">-</code></dd>
+            </div>
+            <div class="fact">
+              <dt>Upstream</dt>
+              <dd><code id="fact-relays">-</code></dd>
+            </div>
+          </dl>
+
+          <section id="diag-panel" class="subpanel hidden" aria-label="Edge diagnostics">
+            <div class="subbar">
+              <strong>Edge &amp; Upstream</strong>
+              <span id="diag-summary" class="muted"></span>
+            </div>
+            <div id="diag-error" class="banner banner-danger hidden"></div>
+            <ul id="diag-list" class="diag-list"></ul>
+          </section>
+
+          <form id="distribution-form" class="stack">
+            <div class="field">
+              <label for="cfg-prefix">Label Prefix</label>
+              <input type="text" id="cfg-prefix" placeholder="Optional, e.g. ER">
+            </div>
+
+            <div class="field">
+              <label for="cfg-preferred">Custom Endpoints</label>
+              <textarea id="cfg-preferred" rows="5" spellcheck="false"
+                placeholder="104.16.1.1#HK&#10;[2606:4700::1]:8443#V6"></textarea>
+              <p class="field-hint">
+                One per line: <code>host[:port]#label</code> or <code>[IPv6]:port#label</code>. Leave blank to use the Worker host.
+              </p>
+              <ul id="preferred-errors" class="error-list hidden" role="alert"></ul>
+            </div>
+
+            <div class="field">
+              <span class="label">Transport</span>
+              <div class="checks">
+                <label class="check"><input type="checkbox" id="chk-xhttp"> XHTTP</label>
+                <label class="check"><input type="checkbox" id="chk-ws"> WebSocket</label>
+                <label class="check"><input type="checkbox" id="chk-0rtt"> 0-RTT Early Data</label>
+              </div>
+              <p id="transport-error" class="field-error hidden">Select at least one transport.</p>
+            </div>
+
+            <div id="payload-error" class="banner banner-danger hidden" role="alert"></div>
+            <div id="save-error" class="banner banner-danger hidden" role="alert"></div>
+
+            <button type="submit" class="btn btn-primary" id="save-btn">Save Changes</button>
+          </form>
         </section>
 
-        <form id="distribution-form" class="stack">
-          <div class="field">
-            <label for="cfg-prefix">节点名称前缀</label>
-            <input type="text" id="cfg-prefix" placeholder="可选，例如 ER">
-          </div>
+        <section class="panel stack output-panel" aria-label="Distribution">
+          <header class="card-bar">
+            <h2 class="section-title">Distribution</h2>
+            <span id="nodes-meta" class="muted"></span>
+          </header>
 
           <div class="field">
-            <label for="cfg-preferred">优选地址（每行一条：<code>IP[:端口]#备注</code> 或 <code>[IPv6]:端口#备注</code>，留空使用主域名）</label>
-            <textarea id="cfg-preferred" rows="4" spellcheck="false"
-              placeholder="104.16.1.1#香港&#10;[2606:4700::1]:8443#V6"></textarea>
-            <ul id="preferred-errors" class="error-list hidden" role="alert"></ul>
-          </div>
-
-          <div class="field">
-            <span class="label">传输与握手</span>
-            <div class="checks">
-              <label class="check"><input type="checkbox" id="chk-xhttp"> XHTTP (stream-one)</label>
-              <label class="check"><input type="checkbox" id="chk-ws"> WebSocket</label>
-              <label class="check"><input type="checkbox" id="chk-0rtt"> WS 0-RTT (?ed=2048)</label>
+            <label for="feed-url-input">Subscription URL</label>
+            <div class="row">
+              <input type="text" id="feed-url-input" class="mono" readonly>
+              <button type="button" class="btn btn-secondary btn-sm" id="copy-feed-btn">Copy</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="qr-feed-btn">QR Code</button>
             </div>
-            <p id="transport-error" class="field-error hidden">至少启用一种传输协议</p>
           </div>
 
-          <div id="payload-error" class="banner banner-danger hidden" role="alert"></div>
-          <div id="save-error" class="banner banner-danger hidden" role="alert"></div>
-
-          <button type="submit" class="btn btn-primary" id="save-btn">保存并更新订阅</button>
-        </form>
+          <div class="field output-field">
+            <div class="toolbar">
+              <div class="row">
+                <select id="filter-protocol" aria-label="Filter by protocol">
+                  <option value="all">All Protocols</option>
+                  <option value="A">VLESS</option>
+                  <option value="B">Trojan</option>
+                </select>
+                <select id="filter-transport" aria-label="Filter by transport">
+                  <option value="all">All Transports</option>
+                  <option value="xhttp">XHTTP</option>
+                  <option value="ws">WebSocket</option>
+                </select>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" id="copy-visible-btn">
+                Copy (<span id="visible-count">0</span>)
+              </button>
+            </div>
+            <textarea id="raw-nodes-view" class="raw-nodes mono" readonly spellcheck="false"
+              placeholder="No matching links"></textarea>
+          </div>
+        </section>
       </div>
 
-      <section class="panel stack" aria-label="订阅与协议链接">
-        <header class="bar bar-compact">
-          <h2 class="title">订阅与链接</h2>
-          <span id="draft-hint" class="badge badge-warn hidden">预览为未保存草稿</span>
-        </header>
-
-        <div class="field">
-          <label for="feed-url-input">订阅链接</label>
-          <div class="row">
-            <input type="text" id="feed-url-input" class="mono" readonly>
-            <button type="button" class="btn btn-secondary btn-sm" id="copy-feed-btn">复制</button>
-            <button type="button" class="btn btn-secondary btn-sm" id="qr-feed-btn">二维码</button>
-          </div>
-        </div>
-
-        <div class="field">
-          <div class="toolbar">
-            <div class="row">
-              <select id="filter-protocol" aria-label="按协议筛选">
-                <option value="all">全部协议</option>
-                <option value="A">仅 VLESS</option>
-                <option value="B">仅 Trojan</option>
-              </select>
-              <select id="filter-transport" aria-label="按传输筛选">
-                <option value="all">全部传输</option>
-                <option value="xhttp">仅 XHTTP</option>
-                <option value="ws">仅 WebSocket</option>
-              </select>
-              <span id="nodes-meta" class="muted"></span>
-            </div>
-            <button type="button" class="btn btn-secondary btn-sm" id="copy-visible-btn">
-              复制链接 (<span id="visible-count">0</span>)
-            </button>
-          </div>
-          <textarea id="raw-nodes-view" class="raw-nodes mono" readonly spellcheck="false"
-            placeholder="暂无匹配的协议链接"></textarea>
-        </div>
-      </section>
-    </section>
+      <footer class="footer">
+        <span>EdgePage · EdgeRelay Control Plane</span>
+        <span id="payload-meter" class="mono"></span>
+      </footer>
+    </div>
   </main>
 
   <div id="qr-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="qr-title">
     <div class="modal-card">
-      <header class="bar">
-        <strong id="qr-title" class="truncate">订阅二维码</strong>
-        <button type="button" class="btn btn-secondary btn-sm" id="qr-close-btn">关闭</button>
+      <header class="card-bar">
+        <strong id="qr-title" class="truncate">Subscription QR</strong>
+        <button type="button" class="btn btn-secondary btn-sm" id="qr-close-btn">Close</button>
       </header>
       <div id="qr-svg-host" class="qr-box"></div>
       <input type="text" id="qr-uri-input" class="mono" readonly>

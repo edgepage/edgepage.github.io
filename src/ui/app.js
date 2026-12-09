@@ -26,7 +26,6 @@ const dom = {
   logoutBtn: document.getElementById("logout-btn"),
   diagBtn: document.getElementById("diag-btn"),
   dirtyBadge: document.getElementById("dirty-badge"),
-  draftHint: document.getElementById("draft-hint"),
   popBadge: document.getElementById("pop-badge"),
   serverAlert: document.getElementById("server-alert"),
   factHost: document.getElementById("fact-host"),
@@ -58,6 +57,7 @@ const dom = {
   copyVisibleBtn: document.getElementById("copy-visible-btn"),
   visibleCount: document.getElementById("visible-count"),
   rawNodesView: document.getElementById("raw-nodes-view"),
+  payloadMeter: document.getElementById("payload-meter"),
   qrModal: document.getElementById("qr-modal"),
   qrTitle: document.getElementById("qr-title"),
   qrSvgHost: document.getElementById("qr-svg-host"),
@@ -87,7 +87,7 @@ async function copyText(text, successLabel) {
     await navigator.clipboard.writeText(text);
     notify(successLabel);
   } catch {
-    notify("剪贴板复制失败，请手动复制");
+    notify("Clipboard unavailable");
   }
 }
 
@@ -147,10 +147,11 @@ function renderDiag(diag) {
   if (!showDiag) return;
 
   if (diag.loading) {
-    dom.diagSummary.textContent = "探测中…";
+    dom.diagSummary.textContent = "Probing…";
   } else if (diag.result) {
-    const kvText = diag.result.kvOk ? "KV 正常" : "KV 异常";
-    dom.diagSummary.textContent = `${kvText} · ${diag.result.relays.length} 个上游`;
+    const kvText = diag.result.kvOk ? "KV OK" : "KV Error";
+    const hops = diag.result.relays.length;
+    dom.diagSummary.textContent = `${kvText} · ${hops} ${hops === 1 ? "upstream" : "upstreams"}`;
   } else {
     dom.diagSummary.textContent = "";
   }
@@ -163,7 +164,7 @@ function renderDiag(diag) {
   if (relays.length === 0 && diag.result && !diag.loading) {
     const empty = document.createElement("li");
     empty.className = "muted";
-    empty.textContent = "未配置 RELAY 上游（仅直连模式）";
+    empty.textContent = "No upstream relays configured (direct mode)";
     dom.diagList.appendChild(empty);
     return;
   }
@@ -179,8 +180,8 @@ function renderDiag(diag) {
     const right = document.createElement("span");
     right.className = hop.ok ? "badge badge-ok" : "badge badge-err";
     right.textContent = hop.ok
-      ? `连通 ${hop.latencyMs}ms`
-      : `失败 (${hop.error || "unreachable"})`;
+      ? `${hop.latencyMs} ms`
+      : `Failed (${hop.error || "unreachable"})`;
 
     li.append(left, right);
     dom.diagList.appendChild(li);
@@ -193,7 +194,9 @@ function renderRawNodes(snapshot) {
   dom.visibleCount.textContent = String(visibleCount);
   dom.copyVisibleBtn.disabled = visibleCount === 0;
   dom.nodesMeta.textContent =
-    visibleCount === totalCount ? `共 ${totalCount} 条` : `${visibleCount} / ${totalCount} 条`;
+    visibleCount === totalCount
+      ? `${totalCount} ${totalCount === 1 ? "link" : "links"}`
+      : `${visibleCount} of ${totalCount}`;
 
   if (lastRenderedRawText !== snapshot.visiblePlainText) {
     lastRenderedRawText = snapshot.visiblePlainText;
@@ -214,43 +217,43 @@ function render(snapshot) {
     setVisible(dom.loginError, Boolean(snapshot.loginError));
     dom.loginError.textContent = snapshot.loginError || "";
     dom.loginBtn.disabled = snapshot.loginPending;
-    dom.loginBtn.textContent = snapshot.loginPending ? "登录中…" : "登录";
+    dom.loginBtn.textContent = snapshot.loginPending ? "Signing in…" : "Sign In";
     return;
   }
 
   if (snapshot.auth !== "authenticated") return;
 
   setVisible(dom.dirtyBadge, snapshot.dirty);
-  setVisible(dom.draftHint, snapshot.dirty);
 
   const colo = snapshot.diag.result?.colo;
   setVisible(dom.popBadge, Boolean(colo));
   if (colo) dom.popBadge.textContent = `PoP: ${colo}`;
 
   dom.diagBtn.disabled = snapshot.diag.loading;
-  dom.diagBtn.textContent = snapshot.diag.loading ? "诊断中…" : "诊断";
+  dom.diagBtn.textContent = snapshot.diag.loading ? "Probing…" : "Diagnostics";
 
   const alertMsg = snapshot.configError
     ? snapshot.configError
     : !snapshot.server.configOk
-      ? `服务端中继配置异常：${snapshot.server.configError || "UNKNOWN"}`
+      ? `Relay configuration error: ${snapshot.server.configError || "UNKNOWN"}`
       : !snapshot.hasAnyProtocol
-        ? "服务端未配置有效的 VLESS (UUID) 或 Trojan (TOKEN) 凭据"
+        ? "Missing server credentials: configure UUID or TOKEN in Worker settings."
         : "";
   setVisible(dom.serverAlert, Boolean(alertMsg));
   dom.serverAlert.textContent = alertMsg;
 
   dom.factHost.textContent = snapshot.server.host || "-";
-  dom.factWsPath.textContent = snapshot.server.wsPath || "任意 (默认 /relay)";
+  dom.factWsPath.textContent = snapshot.server.wsPath || "Any (default /relay)";
 
-  dom.factProtoA.textContent = snapshot.server.hasProtocolA ? "已开启" : "未配置";
+  dom.factProtoA.textContent = snapshot.server.hasProtocolA ? "Enabled" : "Off";
   dom.factProtoA.className = snapshot.server.hasProtocolA ? "is-ok" : "is-muted";
 
-  dom.factProtoB.textContent = snapshot.server.hasProtocolB ? "已开启" : "未配置";
+  dom.factProtoB.textContent = snapshot.server.hasProtocolB ? "Enabled" : "Off";
   dom.factProtoB.className = snapshot.server.hasProtocolB ? "is-ok" : "is-muted";
 
+  const relayCount = snapshot.server.relays.length;
   dom.factRelays.textContent =
-    snapshot.server.relays.length > 0 ? `${snapshot.server.relays.length} 跳` : "仅直连";
+    relayCount > 0 ? `${relayCount} ${relayCount === 1 ? "hop" : "hops"}` : "Direct";
 
   renderDiag(snapshot.diag);
 
@@ -266,12 +269,12 @@ function render(snapshot) {
   if (lineErrors.length > 0) {
     const items = lineErrors.slice(0, 5).map((err) => {
       const li = document.createElement("li");
-      li.textContent = `第 ${err.line} 行「${err.raw}」：${err.reason}`;
+      li.textContent = `Line ${err.line} (${err.raw}): ${err.reason}`;
       return li;
     });
     if (lineErrors.length > 5) {
       const more = document.createElement("li");
-      more.textContent = `…另有 ${lineErrors.length - 5} 行格式错误（共 ${lineErrors.length} 行）`;
+      more.textContent = `…and ${lineErrors.length - 5} more errors (${lineErrors.length} total)`;
       items.push(more);
     }
     dom.preferredErrors.replaceChildren(...items);
@@ -281,12 +284,14 @@ function render(snapshot) {
 
   setVisible(dom.transportError, !snapshot.hasTransport);
 
+  const limits = snapshot.payloadLimits;
+  dom.payloadMeter.textContent = `Feed ${formatKiB(limits.feedBytes)} / ${formatKiB(limits.maxFeedBytes)}`;
+
   setVisible(dom.payloadError, snapshot.payloadTooLarge);
   if (snapshot.payloadTooLarge) {
-    const limits = snapshot.payloadLimits;
     dom.payloadError.textContent =
-      `体积超出服务端存储上限（配置 ${formatKiB(limits.configBytes)} / ${formatKiB(limits.maxConfigBytes)}，` +
-      `订阅 ${formatKiB(limits.feedBytes)} / ${formatKiB(limits.maxFeedBytes)}），请精简优选列表或减少启用的协议组合。`;
+      `Payload exceeds server limit (Config ${formatKiB(limits.configBytes)} / ${formatKiB(limits.maxConfigBytes)}, ` +
+      `Feed ${formatKiB(limits.feedBytes)} / ${formatKiB(limits.maxFeedBytes)}). Reduce endpoints or protocol combinations.`;
   } else {
     dom.payloadError.textContent = "";
   }
@@ -295,14 +300,14 @@ function render(snapshot) {
   dom.saveError.textContent = snapshot.saveError || "";
 
   dom.saveBtn.disabled = !snapshot.canSave;
-  dom.saveBtn.textContent = snapshot.saving ? "保存中…" : "保存并更新订阅";
+  dom.saveBtn.textContent = snapshot.saving ? "Saving…" : "Save Changes";
 
   if (snapshot.feedUrl) {
     dom.feedUrlInput.value = snapshot.feedUrl;
     dom.copyFeedBtn.disabled = false;
     dom.qrFeedBtn.disabled = false;
   } else {
-    dom.feedUrlInput.value = "未在 Worker 中配置 FEED_TOKEN 环境变量";
+    dom.feedUrlInput.value = "FEED_TOKEN is not configured";
     dom.copyFeedBtn.disabled = true;
     dom.qrFeedBtn.disabled = true;
   }
@@ -318,7 +323,7 @@ function render(snapshot) {
     dom.qrTitle.textContent = snapshot.qrTarget.label;
     dom.qrUriInput.value = snapshot.qrTarget.uri;
     const svg = renderQrSvg(snapshot.qrTarget.uri);
-    dom.qrSvgHost.innerHTML = svg || "<p class='muted'>内容过长，无法生成二维码</p>";
+    dom.qrSvgHost.innerHTML = svg || "<p class='muted'>URL too long for QR code</p>";
   } else {
     dom.qrSvgHost.innerHTML = "";
   }
@@ -331,7 +336,7 @@ async function fetchConfig() {
     if (!res.ok || !data?.ok) {
       store.dispatch({
         type: "CONFIG_LOAD_FAILED",
-        error: `加载配置失败 (HTTP ${res.status})`
+        error: `Failed to load config (HTTP ${res.status})`
       });
       return;
     }
@@ -341,7 +346,7 @@ async function fetchConfig() {
       config: data.config
     });
   } catch {
-    store.dispatch({ type: "CONFIG_LOAD_FAILED", error: "网络异常，无法读取服务端配置" });
+    store.dispatch({ type: "CONFIG_LOAD_FAILED", error: "Network error loading configuration" });
   }
 }
 
@@ -351,12 +356,12 @@ async function runDiagnostics() {
     const res = await fetch(`${apiBase}/diag`, { method: "POST" });
     const data = await readJsonSafe(res);
     if (!res.ok || !data?.ok) {
-      store.dispatch({ type: "DIAG_FAILED", error: `诊断失败 (HTTP ${res.status})` });
+      store.dispatch({ type: "DIAG_FAILED", error: `Diagnostics failed (HTTP ${res.status})` });
       return;
     }
     store.dispatch({ type: "DIAG_SUCCEEDED", result: data });
   } catch {
-    store.dispatch({ type: "DIAG_FAILED", error: "网络异常，无法完成诊断" });
+    store.dispatch({ type: "DIAG_FAILED", error: "Network error running diagnostics" });
   }
 }
 
@@ -393,15 +398,15 @@ dom.loginForm.addEventListener("submit", async (e) => {
       dom.loginPassword.value = "";
       store.dispatch({ type: "LOGIN_SUCCEEDED" });
       await fetchConfig();
-      notify("已登录");
+      notify("Signed in");
     } else if (res.status === 429) {
       const waitSec = data?.retryAfterSec || 60;
-      store.dispatch({ type: "LOGIN_FAILED", error: `尝试过多，请 ${waitSec} 秒后再试` });
+      store.dispatch({ type: "LOGIN_FAILED", error: `Too many attempts. Retry in ${waitSec}s.` });
     } else {
-      store.dispatch({ type: "LOGIN_FAILED", error: "密码错误" });
+      store.dispatch({ type: "LOGIN_FAILED", error: "Invalid admin token" });
     }
   } catch {
-    store.dispatch({ type: "LOGIN_FAILED", error: "连接失败" });
+    store.dispatch({ type: "LOGIN_FAILED", error: "Connection failed" });
   }
 });
 
@@ -414,7 +419,7 @@ dom.logoutBtn.addEventListener("click", async () => {
     await fetch(`${apiBase}/logout`, { method: "POST" });
   } catch { }
   store.dispatch({ type: "LOGOUT_SUCCEEDED" });
-  notify("已退出");
+  notify("Signed out");
 });
 
 dom.diagBtn.addEventListener("click", () => {
@@ -469,27 +474,27 @@ dom.distributionForm.addEventListener("submit", async (e) => {
     const data = await readJsonSafe(res);
     if (res.ok && data?.ok) {
       store.dispatch({ type: "SAVE_SUCCEEDED", timestamp: data.timestamp });
-      notify("订阅已更新");
+      notify("Saved");
     } else {
       store.dispatch({
         type: "SAVE_FAILED",
-        error: `保存失败: ${data?.error || `HTTP ${res.status}`}`
+        error: `Save failed: ${data?.error || `HTTP ${res.status}`}`
       });
     }
   } catch {
-    store.dispatch({ type: "SAVE_FAILED", error: "网络错误，保存未完成" });
+    store.dispatch({ type: "SAVE_FAILED", error: "Network error saving configuration" });
   }
 });
 
 dom.copyFeedBtn.addEventListener("click", () => {
   const { feedUrl } = store.getSnapshot();
-  if (feedUrl) copyText(feedUrl, "已复制订阅链接");
+  if (feedUrl) copyText(feedUrl, "Copied subscription URL");
 });
 
 dom.qrFeedBtn.addEventListener("click", () => {
   const { feedUrl } = store.getSnapshot();
   if (feedUrl) {
-    store.dispatch({ type: "QR_SELECTED", target: { label: "订阅二维码", uri: feedUrl } });
+    store.dispatch({ type: "QR_SELECTED", target: { label: "Subscription QR", uri: feedUrl } });
   }
 });
 
@@ -497,7 +502,10 @@ dom.copyVisibleBtn.addEventListener("click", () => {
   flushPendingTextInputs();
   const { visibleNodes, visiblePlainText } = store.getSnapshot();
   if (visibleNodes.length > 0) {
-    copyText(visiblePlainText, `已复制 ${visibleNodes.length} 条链接`);
+    copyText(
+      visiblePlainText,
+      `Copied ${visibleNodes.length} ${visibleNodes.length === 1 ? "link" : "links"}`
+    );
   }
 });
 

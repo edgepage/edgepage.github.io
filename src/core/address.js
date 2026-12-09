@@ -53,7 +53,7 @@ export function formatEndpointHost(host, isIPv6) {
 
 export function parseEndpointSpec(rawSpec) {
   const s = rawSpec.trim();
-  if (!s) return { ok: false, reason: "地址为空" };
+  if (!s) return { ok: false, reason: "Empty address" };
 
   let host;
   let port = 443;
@@ -61,29 +61,29 @@ export function parseEndpointSpec(rawSpec) {
 
   if (s.startsWith("[")) {
     const closeIdx = s.indexOf("]");
-    if (closeIdx === -1) return { ok: false, reason: "缺少 IPv6 右括号 ]" };
+    if (closeIdx === -1) return { ok: false, reason: "Missing closing ]" };
     host = s.slice(1, closeIdx);
-    if (!isValidIPv6(host)) return { ok: false, reason: "无效的 IPv6 地址" };
+    if (!isValidIPv6(host)) return { ok: false, reason: "Invalid IPv6 address" };
     isIPv6 = true;
 
     const rest = s.slice(closeIdx + 1);
     if (rest) {
       if (!rest.startsWith(":") || !/^\d+$/.test(rest.slice(1))) {
-        return { ok: false, reason: "端口格式无效" };
+        return { ok: false, reason: "Invalid port" };
       }
       port = Number(rest.slice(1));
     }
   } else {
     const colonCount = (s.match(/:/g) || []).length;
     if (colonCount > 1) {
-      if (!isValidIPv6(s)) return { ok: false, reason: "无效的 IPv6 地址" };
+      if (!isValidIPv6(s)) return { ok: false, reason: "Invalid IPv6 address" };
       host = s;
       isIPv6 = true;
     } else if (colonCount === 1) {
       const idx = s.lastIndexOf(":");
       host = s.slice(0, idx);
       const portStr = s.slice(idx + 1);
-      if (!/^\d+$/.test(portStr)) return { ok: false, reason: "端口必须为数字" };
+      if (!/^\d+$/.test(portStr)) return { ok: false, reason: "Port must be numeric" };
       port = Number(portStr);
     } else {
       host = s;
@@ -91,11 +91,11 @@ export function parseEndpointSpec(rawSpec) {
   }
 
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    return { ok: false, reason: "端口范围须为 1-65535" };
+    return { ok: false, reason: "Port must be 1–65535" };
   }
 
   if (!isIPv6 && !isValidHostname(host)) {
-    return { ok: false, reason: "无效的 IP 或域名" };
+    return { ok: false, reason: "Invalid IP or hostname" };
   }
 
   return { ok: true, host, port, isIPv6 };
@@ -116,7 +116,7 @@ export function parsePreferredLines(rawText) {
     const remark = hashIdx === -1 ? "" : raw.slice(hashIdx + 1).trim();
 
     if (!addrPart) {
-      errors.push({ line: i + 1, raw, reason: "缺少地址部分" });
+      errors.push({ line: i + 1, raw, reason: "Missing host" });
       continue;
     }
 

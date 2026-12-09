@@ -155,7 +155,7 @@ export function reduceState(state, command) {
       return deriveState({
         ...state,
         loginPending: false,
-        loginError: command.error || "登录失败"
+        loginError: command.error || "Sign in failed"
       });
 
     case "LOGOUT_SUCCEEDED":
@@ -203,7 +203,7 @@ export function reduceState(state, command) {
     case "CONFIG_LOAD_FAILED":
       return deriveState({
         ...state,
-        configError: command.error || "加载服务端配置失败"
+        configError: command.error || "Failed to load configuration"
       });
 
     case "FORM_FIELD_CHANGED":
@@ -245,7 +245,7 @@ export function reduceState(state, command) {
       return deriveState({
         ...state,
         saving: false,
-        saveError: command.error || "保存失败"
+        saveError: command.error || "Failed to save"
       });
 
     case "DIAG_STARTED":
@@ -263,7 +263,7 @@ export function reduceState(state, command) {
     case "DIAG_FAILED":
       return deriveState({
         ...state,
-        diag: Object.freeze({ loading: false, result: state.diag.result, error: command.error || "诊断失败" })
+        diag: Object.freeze({ loading: false, result: state.diag.result, error: command.error || "Diagnostics failed" })
       });
 
     case "QR_SELECTED":
