@@ -69,7 +69,6 @@
       font-weight: 700;
     }
 
-    /* 极简单行状态条 */
     .meta-bar {
       display: flex;
       flex-wrap: wrap;
@@ -216,8 +215,8 @@
       background: #111827;
       border: 1px solid #1f2937;
       border-radius: 6px;
-      padding: 12px 14px;
-      margin-top: 16px;
+      padding: 14px;
+      margin-top: 18px;
     }
 
     .feed-url-row {
@@ -232,39 +231,45 @@
       color: #60a5fa;
     }
 
-    .preview-box {
-      margin-top: 16px;
-      border-top: 1px solid var(--card-border);
-      padding-top: 12px;
-    }
-
-    .preview-title {
-      font-size: 0.85rem;
-      font-weight: 600;
-      color: var(--text-muted);
-      margin-bottom: 8px;
+    .action-row {
       display: flex;
-      justify-content: space-between;
-      align-items: center;
+      justify-content: flex-end;
+      margin-top: 10px;
     }
 
-    .node-item {
-      background: #111827;
-      border: 1px solid #1f2937;
-      border-radius: 6px;
-      padding: 7px 10px;
-      margin-bottom: 6px;
+    .details-box {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--card-border);
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+
+    .details-box summary {
+      cursor: pointer;
+      user-select: none;
+      outline: none;
+      margin-bottom: 8px;
+    }
+
+    .details-box summary:hover {
+      color: var(--text);
+    }
+
+    .raw-nodes-view {
+      width: 100%;
+      height: 140px;
       font-family: monospace;
       font-size: 0.75rem;
-      word-break: break-all;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .node-text {
-      color: #d1d5db;
+      line-height: 1.4;
+      white-space: pre;
+      overflow-wrap: normal;
+      overflow-x: auto;
+      background: #0d1322;
+      border: 1px solid #1f2937;
+      color: #9ca3af;
+      padding: 8px 10px;
+      border-radius: 4px;
     }
 
     .login-container {
@@ -364,22 +369,22 @@
         <button type="submit" class="btn btn-primary" id="save-btn">保存并生成分发 (/feed)</button>
       </form>
 
-      <!-- 分发链接展示区 -->
+      <!-- 分发链接展示区（收敛为单一卡片） -->
       <div id="feed-section" class="feed-box hidden">
         <label>拉取链接 (/feed)</label>
         <div class="feed-url-row">
           <input type="text" id="feed-url-input" class="feed-url-input" readonly>
           <button type="button" class="btn btn-secondary btn-sm" id="copy-feed-btn">复制</button>
         </div>
-      </div>
 
-      <!-- 节点清单 -->
-      <div id="preview-section" class="preview-box hidden">
-        <div class="preview-title">
-          <span>节点清单 (<span id="node-count">0</span>)</span>
-          <button type="button" class="btn btn-secondary btn-sm" id="copy-all-btn">复制全部</button>
+        <div class="action-row">
+          <button type="button" class="btn btn-secondary btn-sm" id="copy-all-btn">复制全部明文节点 (<span id="node-count">0</span>)</button>
         </div>
-        <div id="nodes-list"></div>
+
+        <details class="details-box">
+          <summary>查看明文节点</summary>
+          <textarea id="raw-nodes-view" class="raw-nodes-view" readonly></textarea>
+        </details>
       </div>
 
     </div>
@@ -417,10 +422,9 @@
       const feedSection = document.getElementById('feed-section');
       const feedUrlInput = document.getElementById('feed-url-input');
       const copyFeedBtn = document.getElementById('copy-feed-btn');
-      const previewSection = document.getElementById('preview-section');
-      const nodeCount = document.getElementById('node-count');
-      const nodesList = document.getElementById('nodes-list');
       const copyAllBtn = document.getElementById('copy-all-btn');
+      const nodeCount = document.getElementById('node-count');
+      const rawNodesView = document.getElementById('raw-nodes-view');
       const toast = document.getElementById('toast');
 
       let serverFacts = {
@@ -485,39 +489,9 @@
         });
 
         currentGeneratedNodes = nodes;
-        renderPreview();
+        nodeCount.textContent = nodes.length;
+        rawNodesView.value = nodes.join('\n');
         return nodes;
-      }
-
-      function renderPreview() {
-        if (currentGeneratedNodes.length === 0) {
-          previewSection.classList.add('hidden');
-          return;
-        }
-
-        previewSection.classList.remove('hidden');
-        nodeCount.textContent = currentGeneratedNodes.length;
-        nodesList.innerHTML = '';
-
-        currentGeneratedNodes.forEach(link => {
-          const item = document.createElement('div');
-          item.className = 'node-item';
-
-          const text = document.createElement('span');
-          text.className = 'node-text';
-          text.textContent = link;
-
-          const copyBtn = document.createElement('button');
-          copyBtn.className = 'btn btn-secondary btn-sm';
-          copyBtn.textContent = '复制';
-          copyBtn.onclick = () => {
-            navigator.clipboard.writeText(link).then(() => showToast('已复制'));
-          };
-
-          item.appendChild(text);
-          item.appendChild(copyBtn);
-          nodesList.appendChild(item);
-        });
       }
 
       function updateFeedUrl() {
@@ -678,12 +652,12 @@
       });
 
       copyFeedBtn.addEventListener('click', () => {
-        navigator.clipboard.writeText(feedUrlInput.value).then(() => showToast('已复制'));
+        navigator.clipboard.writeText(feedUrlInput.value).then(() => showToast('已复制 /feed'));
       });
 
       copyAllBtn.addEventListener('click', () => {
         if (currentGeneratedNodes.length > 0) {
-          navigator.clipboard.writeText(currentGeneratedNodes.join('\n')).then(() => showToast('已复制全部'));
+          navigator.clipboard.writeText(currentGeneratedNodes.join('\n')).then(() => showToast('已复制全部明文'));
         }
       });
 
