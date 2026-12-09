@@ -9,40 +9,53 @@
 </head>
 
 <body>
-  <main class="shell">
-    <section id="checking-view" class="panel center-panel">
-      <p class="muted">Checking session…</p>
-    </section>
+  <section id="checking-view" class="center-shell">
+    <div class="tray">
+      <div class="tray-body pad center-text">
+        <p class="muted">Checking session…</p>
+      </div>
+    </div>
+  </section>
 
-    <section id="standalone-view" class="panel center-panel hidden">
-      <header class="card-bar">
-        <h1 class="title">EdgePage</h1>
+  <section id="standalone-view" class="center-shell hidden">
+    <div class="tray">
+      <div class="tray-head">
+        <span>EdgePage</span>
         <span class="badge">Static Origin</span>
-      </header>
-      <p class="banner banner-info">
-        This static origin must be served via your EdgeRelay Worker. Configure
-        <code>UI_ORIGIN</code>, <code>ADMIN_TOKEN</code>, and bind <code>KV</code>, then open
-        <code>https://&lt;your-worker&gt;/admin</code>.
-      </p>
-    </section>
+      </div>
+      <div class="tray-body pad stack">
+        <p class="banner banner-info">
+          This static origin must be served via your EdgeRelay Worker. Configure
+          <code>UI_ORIGIN</code>, <code>ADMIN_TOKEN</code>, and bind <code>KV</code>, then open
+          <code>https://&lt;your-worker&gt;/admin</code>.
+        </p>
+      </div>
+    </div>
+  </section>
 
-    <section id="login-view" class="panel center-panel hidden">
-      <header class="card-bar">
-        <h1 class="title">EdgePage</h1>
-      </header>
-      <div id="login-error" class="banner banner-danger hidden" role="alert"></div>
-      <form id="login-form" class="stack">
-        <div class="field">
-          <label for="admin-password">Admin Token</label>
-          <input type="password" id="admin-password" autocomplete="current-password" placeholder="Enter ADMIN_TOKEN"
-            required>
-        </div>
-        <button type="submit" class="btn btn-primary" id="login-btn">Sign In</button>
-      </form>
-    </section>
+  <section id="login-view" class="center-shell hidden">
+    <div class="tray">
+      <div class="tray-head">
+        <span>EdgePage</span>
+        <span class="muted">Sign in</span>
+      </div>
+      <div class="tray-body pad stack">
+        <div id="login-error" class="banner banner-danger hidden" role="alert"></div>
+        <form id="login-form" class="stack">
+          <div class="field">
+            <label for="admin-password">Admin Token</label>
+            <input type="password" id="admin-password" autocomplete="current-password" placeholder="Enter ADMIN_TOKEN"
+              required>
+          </div>
+          <button type="submit" class="btn btn-primary" id="login-btn">Sign In</button>
+        </form>
+      </div>
+    </div>
+  </section>
 
-    <div id="dashboard-view" class="dashboard hidden">
-      <header class="topbar">
+  <div id="dashboard-view" class="app-frame hidden">
+    <header class="topbar">
+      <div class="container topbar-inner">
         <div class="topbar-left">
           <h1 class="brand">EdgePage</h1>
           <span id="dirty-badge" class="badge badge-warn hidden">Unsaved</span>
@@ -52,135 +65,151 @@
           <button type="button" class="btn btn-secondary btn-sm" id="diag-btn">Diagnostics</button>
           <button type="button" class="btn btn-secondary btn-sm" id="logout-btn">Sign Out</button>
         </div>
-      </header>
+      </div>
+    </header>
 
-      <div class="workspace">
-        <section class="panel stack" aria-label="Configuration">
-          <header class="card-bar">
-            <h2 class="section-title">Configuration</h2>
-          </header>
-
+    <main class="main">
+      <div class="container workspace">
+        <div class="stack">
           <div id="server-alert" class="banner banner-danger hidden" role="alert"></div>
 
-          <dl class="facts" aria-label="Runtime status">
-            <div class="fact fact-host">
-              <dt>Host</dt>
-              <dd><code id="fact-host">-</code></dd>
+          <section class="tray" aria-label="Runtime status">
+            <div class="tray-head">
+              <span>Runtime</span>
+              <span class="muted mono" id="fact-host">-</span>
             </div>
-            <div class="fact fact-path">
-              <dt>Path</dt>
-              <dd><code id="fact-wspath">-</code></dd>
-            </div>
-            <div class="fact">
-              <dt>VLESS</dt>
-              <dd><code id="fact-proto-a">-</code></dd>
-            </div>
-            <div class="fact">
-              <dt>Trojan</dt>
-              <dd><code id="fact-proto-b">-</code></dd>
-            </div>
-            <div class="fact">
-              <dt>Upstream</dt>
-              <dd><code id="fact-relays">-</code></dd>
-            </div>
-          </dl>
-
-          <section id="diag-panel" class="subpanel hidden" aria-label="Edge diagnostics">
-            <div class="subbar">
-              <strong>Edge &amp; Upstream</strong>
-              <span id="diag-summary" class="muted"></span>
-            </div>
-            <div id="diag-error" class="banner banner-danger hidden"></div>
-            <ul id="diag-list" class="diag-list"></ul>
+            <dl class="tray-body kv-list">
+              <div class="kv-row">
+                <dt>Path</dt>
+                <dd><code id="fact-wspath">-</code></dd>
+              </div>
+              <div class="kv-row">
+                <dt>VLESS</dt>
+                <dd><span id="fact-proto-a" class="status-chip is-muted">-</span></dd>
+              </div>
+              <div class="kv-row">
+                <dt>Trojan</dt>
+                <dd><span id="fact-proto-b" class="status-chip is-muted">-</span></dd>
+              </div>
+              <div class="kv-row">
+                <dt>Upstream</dt>
+                <dd><code id="fact-relays">-</code></dd>
+              </div>
+            </dl>
           </section>
 
-          <form id="distribution-form" class="stack">
-            <div class="field">
-              <label for="cfg-prefix">Label Prefix</label>
-              <input type="text" id="cfg-prefix" placeholder="Optional, e.g. ER">
+          <section id="diag-panel" class="tray hidden" aria-label="Edge diagnostics">
+            <div class="tray-head">
+              <span>Diagnostics</span>
+              <span id="diag-summary" class="muted"></span>
             </div>
-
-            <div class="field">
-              <label for="cfg-preferred">Custom Endpoints</label>
-              <textarea id="cfg-preferred" rows="5" spellcheck="false"
-                placeholder="104.16.1.1#HK&#10;[2606:4700::1]:8443#V6"></textarea>
-              <p class="field-hint">
-                One per line: <code>host[:port]#label</code> or <code>[IPv6]:port#label</code>. Leave blank to use the Worker host.
-              </p>
-              <ul id="preferred-errors" class="error-list hidden" role="alert"></ul>
+            <div class="tray-body">
+              <div id="diag-error" class="banner banner-danger diag-banner hidden"></div>
+              <ul id="diag-list" class="kv-list"></ul>
             </div>
+          </section>
 
-            <div class="field">
-              <span class="label">Transport</span>
-              <div class="checks">
-                <label class="check"><input type="checkbox" id="chk-xhttp"> XHTTP</label>
-                <label class="check"><input type="checkbox" id="chk-ws"> WebSocket</label>
-                <label class="check"><input type="checkbox" id="chk-0rtt"> 0-RTT Early Data</label>
-              </div>
-              <p id="transport-error" class="field-error hidden">Select at least one transport.</p>
+          <section class="tray" aria-label="Configuration">
+            <div class="tray-head">
+              <span>Configuration</span>
             </div>
+            <div class="tray-body pad">
+              <form id="distribution-form" class="stack">
+                <div class="field">
+                  <label for="cfg-prefix">Label Prefix</label>
+                  <input type="text" id="cfg-prefix" placeholder="Optional, e.g. ER">
+                </div>
 
-            <div id="payload-error" class="banner banner-danger hidden" role="alert"></div>
-            <div id="save-error" class="banner banner-danger hidden" role="alert"></div>
+                <div class="field">
+                  <label for="cfg-preferred">Custom Endpoints</label>
+                  <textarea id="cfg-preferred" rows="4" spellcheck="false"
+                    placeholder="104.16.1.1#HK&#10;[2606:4700::1]:8443#V6"></textarea>
+                  <p class="field-hint">
+                    One per line: <code>host[:port]#label</code> or <code>[IPv6]:port#label</code>. Leave blank to use the Worker host.
+                  </p>
+                  <ul id="preferred-errors" class="error-list hidden" role="alert"></ul>
+                </div>
 
-            <button type="submit" class="btn btn-primary" id="save-btn">Save Changes</button>
-          </form>
-        </section>
+                <div class="field">
+                  <span class="label">Transport</span>
+                  <div class="checks">
+                    <label class="check"><input type="checkbox" id="chk-xhttp"> XHTTP</label>
+                    <label class="check"><input type="checkbox" id="chk-ws"> WebSocket</label>
+                    <label class="check"><input type="checkbox" id="chk-0rtt"> 0-RTT Early Data</label>
+                  </div>
+                  <p id="transport-error" class="field-error hidden">Select at least one transport.</p>
+                </div>
 
-        <section class="panel stack output-panel" aria-label="Distribution">
-          <header class="card-bar">
-            <h2 class="section-title">Distribution</h2>
+                <div id="payload-error" class="banner banner-danger hidden" role="alert"></div>
+                <div id="save-error" class="banner banner-danger hidden" role="alert"></div>
+
+                <button type="submit" class="btn btn-primary" id="save-btn">Save Changes</button>
+              </form>
+            </div>
+          </section>
+        </div>
+
+        <section class="tray output-tray" aria-label="Distribution">
+          <div class="tray-head">
+            <span>Distribution</span>
             <span id="nodes-meta" class="muted"></span>
-          </header>
-
-          <div class="field">
-            <label for="feed-url-input">Subscription URL</label>
-            <div class="row">
-              <input type="text" id="feed-url-input" class="mono" readonly>
-              <button type="button" class="btn btn-secondary btn-sm" id="copy-feed-btn">Copy</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="qr-feed-btn">QR Code</button>
-            </div>
           </div>
-
-          <div class="field output-field">
-            <div class="toolbar">
+          <div class="tray-body pad stack output-body">
+            <div class="field">
+              <label for="feed-url-input">Subscription URL</label>
               <div class="row">
-                <select id="filter-protocol" aria-label="Filter by protocol">
-                  <option value="all">All Protocols</option>
-                  <option value="A">VLESS</option>
-                  <option value="B">Trojan</option>
-                </select>
-                <select id="filter-transport" aria-label="Filter by transport">
-                  <option value="all">All Transports</option>
-                  <option value="xhttp">XHTTP</option>
-                  <option value="ws">WebSocket</option>
-                </select>
+                <input type="text" id="feed-url-input" class="mono" readonly>
+                <button type="button" class="btn btn-secondary btn-sm" id="copy-feed-btn">Copy</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="qr-feed-btn">QR Code</button>
               </div>
-              <button type="button" class="btn btn-secondary btn-sm" id="copy-visible-btn">
-                Copy (<span id="visible-count">0</span>)
-              </button>
             </div>
-            <textarea id="raw-nodes-view" class="raw-nodes mono" readonly spellcheck="false"
-              placeholder="No matching links"></textarea>
+
+            <div class="divider"></div>
+
+            <div class="field output-field">
+              <div class="toolbar">
+                <div class="row">
+                  <select id="filter-protocol" aria-label="Filter by protocol">
+                    <option value="all">All Protocols</option>
+                    <option value="A">VLESS</option>
+                    <option value="B">Trojan</option>
+                  </select>
+                  <select id="filter-transport" aria-label="Filter by transport">
+                    <option value="all">All Transports</option>
+                    <option value="xhttp">XHTTP</option>
+                    <option value="ws">WebSocket</option>
+                  </select>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" id="copy-visible-btn">
+                  Copy (<span id="visible-count">0</span>)
+                </button>
+              </div>
+              <textarea id="raw-nodes-view" class="raw-nodes mono" readonly spellcheck="false"
+                placeholder="No matching links"></textarea>
+            </div>
           </div>
         </section>
       </div>
+    </main>
 
-      <footer class="footer">
+    <footer class="footer">
+      <div class="container footer-inner">
         <span>EdgePage · EdgeRelay Control Plane</span>
         <span id="payload-meter" class="mono"></span>
-      </footer>
-    </div>
-  </main>
+      </div>
+    </footer>
+  </div>
 
   <div id="qr-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="qr-title">
-    <div class="modal-card">
-      <header class="card-bar">
+    <div class="tray modal-tray">
+      <div class="tray-head">
         <strong id="qr-title" class="truncate">Subscription QR</strong>
         <button type="button" class="btn btn-secondary btn-sm" id="qr-close-btn">Close</button>
-      </header>
-      <div id="qr-svg-host" class="qr-box"></div>
-      <input type="text" id="qr-uri-input" class="mono" readonly>
+      </div>
+      <div class="tray-body pad stack">
+        <div id="qr-svg-host" class="qr-box"></div>
+        <input type="text" id="qr-uri-input" class="mono" readonly>
+      </div>
     </div>
   </div>
 

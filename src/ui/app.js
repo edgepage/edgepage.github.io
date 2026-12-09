@@ -66,10 +66,28 @@ const dom = {
   toast: document.getElementById("toast")
 };
 
+const TEXT_FIELDS = [
+  ["prefix", dom.cfgPrefix],
+  ["preferredText", dom.cfgPreferred]
+];
+
+const TOGGLE_FIELDS = [
+  ["useXhttp", dom.chkXhttp],
+  ["useWs", dom.chkWs],
+  ["enable0Rtt", dom.chk0Rtt]
+];
+
+const FILTER_FIELDS = [
+  ["protocol", dom.filterProtocol],
+  ["transport", dom.filterTransport]
+];
+
 let toastSeq = 0;
 let toastTimer = null;
 let inputTimer = null;
+let lastRenderedDiag = null;
 let lastRenderedRawText = null;
+let lastRenderedQrUri = null;
 
 function notify(message) {
   const id = ++toastSeq;
@@ -91,13 +109,21 @@ async function copyText(text, successLabel) {
   }
 }
 
-async function readJsonSafe(res) {
-  const text = await res.text();
-  if (!text) return null;
+async function requestJson(path, init) {
   try {
-    return JSON.parse(text);
+    const res = await fetch(`${apiBase}${path}`, init);
+    const text = await res.text();
+    let data = null;
+    if (text) {
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = null;
+      }
+    }
+    return { ok: res.ok && Boolean(data?.ok), status: res.status, data, networkError: false };
   } catch {
-    return null;
+    return { ok: false, status: 0, data: null, networkError: true };
   }
 }
 
@@ -121,15 +147,10 @@ function flushPendingTextInputs() {
     inputTimer = null;
   }
   const snap = store.getSnapshot();
-  if (dom.cfgPrefix.value !== snap.form.prefix) {
-    store.dispatch({ type: "FORM_FIELD_CHANGED", field: "prefix", value: dom.cfgPrefix.value });
-  }
-  if (dom.cfgPreferred.value !== snap.form.preferredText) {
-    store.dispatch({
-      type: "FORM_FIELD_CHANGED",
-      field: "preferredText",
-      value: dom.cfgPreferred.value
-    });
+  for (const [field, el] of TEXT_FIELDS) {
+    if (el.value !== snap.form[field]) {
+      store.dispatch({ type: "FORM_FIELD_CHANGED", field, value: el.value });
+    }
   }
 }
 
@@ -141,88 +162,7 @@ function scheduleTextInputFlush() {
   }, INPUT_DEBOUNCE_MS);
 }
 
-function renderDiag(diag) {
-  const showDiag = diag.loading || Boolean(diag.result) || Boolean(diag.error);
-  setVisible(dom.diagPanel, showDiag);
-  if (!showDiag) return;
-
-  if (diag.loading) {
-    dom.diagSummary.textContent = "Probing…";
-  } else if (diag.result) {
-    const kvText = diag.result.kvOk ? "KV OK" : "KV Error";
-    const hops = diag.result.relays.length;
-    dom.diagSummary.textContent = `${kvText} · ${hops} ${hops === 1 ? "upstream" : "upstreams"}`;
-  } else {
-    dom.diagSummary.textContent = "";
-  }
-
-  setVisible(dom.diagError, Boolean(diag.error));
-  dom.diagError.textContent = diag.error || "";
-
-  dom.diagList.replaceChildren();
-  const relays = diag.result?.relays || [];
-  if (relays.length === 0 && diag.result && !diag.loading) {
-    const empty = document.createElement("li");
-    empty.className = "muted";
-    empty.textContent = "No upstream relays configured (direct mode)";
-    dom.diagList.appendChild(empty);
-    return;
-  }
-
-  for (const hop of relays) {
-    const li = document.createElement("li");
-    li.className = "diag-item";
-
-    const left = document.createElement("span");
-    left.className = "mono";
-    left.textContent = `#${hop.index + 1} ${hop.kind}://${hop.hostname}:${hop.port}`;
-
-    const right = document.createElement("span");
-    right.className = hop.ok ? "badge badge-ok" : "badge badge-err";
-    right.textContent = hop.ok
-      ? `${hop.latencyMs} ms`
-      : `Failed (${hop.error || "unreachable"})`;
-
-    li.append(left, right);
-    dom.diagList.appendChild(li);
-  }
-}
-
-function renderRawNodes(snapshot) {
-  const visibleCount = snapshot.visibleNodes.length;
-  const totalCount = snapshot.compiled.nodes.length;
-  dom.visibleCount.textContent = String(visibleCount);
-  dom.copyVisibleBtn.disabled = visibleCount === 0;
-  dom.nodesMeta.textContent =
-    visibleCount === totalCount
-      ? `${totalCount} ${totalCount === 1 ? "link" : "links"}`
-      : `${visibleCount} of ${totalCount}`;
-
-  if (lastRenderedRawText !== snapshot.visiblePlainText) {
-    lastRenderedRawText = snapshot.visiblePlainText;
-    dom.rawNodesView.value = snapshot.visiblePlainText;
-  }
-}
-
-function render(snapshot) {
-  setVisible(dom.checkingView, snapshot.auth === "checking");
-  setVisible(dom.standaloneView, snapshot.auth === "standalone");
-  setVisible(dom.loginView, snapshot.auth === "unauthenticated");
-  setVisible(dom.dashboardView, snapshot.auth === "authenticated");
-
-  dom.toast.textContent = snapshot.toast ? snapshot.toast.message : "";
-  dom.toast.classList.toggle("show", Boolean(snapshot.toast));
-
-  if (snapshot.auth === "unauthenticated") {
-    setVisible(dom.loginError, Boolean(snapshot.loginError));
-    dom.loginError.textContent = snapshot.loginError || "";
-    dom.loginBtn.disabled = snapshot.loginPending;
-    dom.loginBtn.textContent = snapshot.loginPending ? "Signing in…" : "Sign In";
-    return;
-  }
-
-  if (snapshot.auth !== "authenticated") return;
-
+function renderRuntime(snapshot) {
   setVisible(dom.dirtyBadge, snapshot.dirty);
 
   const colo = snapshot.diag.result?.colo;
@@ -246,22 +186,72 @@ function render(snapshot) {
   dom.factWsPath.textContent = snapshot.server.wsPath || "Any (default /relay)";
 
   dom.factProtoA.textContent = snapshot.server.hasProtocolA ? "Enabled" : "Off";
-  dom.factProtoA.className = snapshot.server.hasProtocolA ? "is-ok" : "is-muted";
+  dom.factProtoA.className = snapshot.server.hasProtocolA ? "status-chip is-ok" : "status-chip";
 
   dom.factProtoB.textContent = snapshot.server.hasProtocolB ? "Enabled" : "Off";
-  dom.factProtoB.className = snapshot.server.hasProtocolB ? "is-ok" : "is-muted";
+  dom.factProtoB.className = snapshot.server.hasProtocolB ? "status-chip is-ok" : "status-chip";
 
   const relayCount = snapshot.server.relays.length;
   dom.factRelays.textContent =
     relayCount > 0 ? `${relayCount} ${relayCount === 1 ? "hop" : "hops"}` : "Direct";
+}
 
-  renderDiag(snapshot.diag);
+function renderDiag(diag) {
+  if (lastRenderedDiag === diag) return;
+  lastRenderedDiag = diag;
 
-  syncInput(dom.cfgPrefix, snapshot.form.prefix);
-  syncInput(dom.cfgPreferred, snapshot.form.preferredText);
-  dom.chkXhttp.checked = snapshot.form.useXhttp;
-  dom.chkWs.checked = snapshot.form.useWs;
-  dom.chk0Rtt.checked = snapshot.form.enable0Rtt;
+  const showDiag = diag.loading || Boolean(diag.result) || Boolean(diag.error);
+  setVisible(dom.diagPanel, showDiag);
+  if (!showDiag) return;
+
+  if (diag.loading) {
+    dom.diagSummary.textContent = "Probing…";
+  } else if (diag.result) {
+    const kvText = diag.result.kvOk ? "KV OK" : "KV Error";
+    const hops = diag.result.relays.length;
+    dom.diagSummary.textContent = `${kvText} · ${hops} ${hops === 1 ? "upstream" : "upstreams"}`;
+  } else {
+    dom.diagSummary.textContent = "";
+  }
+
+  setVisible(dom.diagError, Boolean(diag.error));
+  dom.diagError.textContent = diag.error || "";
+
+  const relays = diag.result?.relays || [];
+  if (relays.length === 0 && diag.result && !diag.loading) {
+    const empty = document.createElement("li");
+    empty.className = "kv-row muted";
+    empty.textContent = "No upstream relays configured (direct mode)";
+    dom.diagList.replaceChildren(empty);
+    return;
+  }
+
+  dom.diagList.replaceChildren(
+    ...relays.map((hop) => {
+      const li = document.createElement("li");
+      li.className = "diag-item";
+
+      const left = document.createElement("span");
+      left.className = hop.ok ? "status-chip is-ok mono" : "status-chip is-err mono";
+      left.textContent = `#${hop.index + 1} ${hop.kind}://${hop.hostname}:${hop.port}`;
+
+      const right = document.createElement("span");
+      right.className = hop.ok ? "muted mono" : "is-err";
+      right.textContent = hop.ok ? `${hop.latencyMs} ms` : `Failed (${hop.error || "unreachable"})`;
+
+      li.append(left, right);
+      return li;
+    })
+  );
+}
+
+function renderForm(snapshot) {
+  for (const [field, el] of TEXT_FIELDS) {
+    syncInput(el, snapshot.form[field]);
+  }
+  for (const [field, el] of TOGGLE_FIELDS) {
+    el.checked = snapshot.form[field];
+  }
   dom.chk0Rtt.disabled = !snapshot.form.useWs;
 
   const lineErrors = snapshot.parsedPreferred.errors;
@@ -288,20 +278,19 @@ function render(snapshot) {
   dom.payloadMeter.textContent = `Feed ${formatKiB(limits.feedBytes)} / ${formatKiB(limits.maxFeedBytes)}`;
 
   setVisible(dom.payloadError, snapshot.payloadTooLarge);
-  if (snapshot.payloadTooLarge) {
-    dom.payloadError.textContent =
-      `Payload exceeds server limit (Config ${formatKiB(limits.configBytes)} / ${formatKiB(limits.maxConfigBytes)}, ` +
-      `Feed ${formatKiB(limits.feedBytes)} / ${formatKiB(limits.maxFeedBytes)}). Reduce endpoints or protocol combinations.`;
-  } else {
-    dom.payloadError.textContent = "";
-  }
+  dom.payloadError.textContent = snapshot.payloadTooLarge
+    ? `Payload exceeds server limit (Config ${formatKiB(limits.configBytes)} / ${formatKiB(limits.maxConfigBytes)}, ` +
+      `Feed ${formatKiB(limits.feedBytes)} / ${formatKiB(limits.maxFeedBytes)}). Reduce endpoints or protocol combinations.`
+    : "";
 
   setVisible(dom.saveError, Boolean(snapshot.saveError));
   dom.saveError.textContent = snapshot.saveError || "";
 
   dom.saveBtn.disabled = !snapshot.canSave;
   dom.saveBtn.textContent = snapshot.saving ? "Saving…" : "Save Changes";
+}
 
+function renderDistribution(snapshot) {
   if (snapshot.feedUrl) {
     dom.feedUrlInput.value = snapshot.feedUrl;
     dom.copyFeedBtn.disabled = false;
@@ -312,101 +301,115 @@ function render(snapshot) {
     dom.qrFeedBtn.disabled = true;
   }
 
-  dom.filterProtocol.value = snapshot.filters.protocol;
-  dom.filterTransport.value = snapshot.filters.transport;
-
-  renderRawNodes(snapshot);
-
-  const hasQr = Boolean(snapshot.qrTarget);
-  setVisible(dom.qrModal, hasQr);
-  if (hasQr) {
-    dom.qrTitle.textContent = snapshot.qrTarget.label;
-    dom.qrUriInput.value = snapshot.qrTarget.uri;
-    const svg = renderQrSvg(snapshot.qrTarget.uri);
-    dom.qrSvgHost.innerHTML = svg || "<p class='muted'>URL too long for QR code</p>";
-  } else {
-    dom.qrSvgHost.innerHTML = "";
+  for (const [field, el] of FILTER_FIELDS) {
+    el.value = snapshot.filters[field];
   }
+
+  const visibleCount = snapshot.visibleNodes.length;
+  const totalCount = snapshot.compiled.nodes.length;
+  dom.visibleCount.textContent = String(visibleCount);
+  dom.copyVisibleBtn.disabled = visibleCount === 0;
+  dom.nodesMeta.textContent =
+    visibleCount === totalCount
+      ? `${totalCount} ${totalCount === 1 ? "link" : "links"}`
+      : `${visibleCount} of ${totalCount}`;
+
+  if (lastRenderedRawText !== snapshot.visiblePlainText) {
+    lastRenderedRawText = snapshot.visiblePlainText;
+    dom.rawNodesView.value = snapshot.visiblePlainText;
+  }
+}
+
+function renderQrModal(qrTarget) {
+  const nextUri = qrTarget?.uri || null;
+  if (lastRenderedQrUri === nextUri) return;
+  lastRenderedQrUri = nextUri;
+
+  setVisible(dom.qrModal, Boolean(nextUri));
+  if (!nextUri) {
+    dom.qrSvgHost.innerHTML = "";
+    return;
+  }
+  dom.qrTitle.textContent = qrTarget.label;
+  dom.qrUriInput.value = nextUri;
+  const svg = renderQrSvg(nextUri);
+  dom.qrSvgHost.innerHTML = svg || "<p class='muted'>URL too long for QR code</p>";
+}
+
+function render(snapshot) {
+  setVisible(dom.checkingView, snapshot.auth === "checking");
+  setVisible(dom.standaloneView, snapshot.auth === "standalone");
+  setVisible(dom.loginView, snapshot.auth === "unauthenticated");
+  setVisible(dom.dashboardView, snapshot.auth === "authenticated");
+
+  dom.toast.textContent = snapshot.toast ? snapshot.toast.message : "";
+  dom.toast.classList.toggle("show", Boolean(snapshot.toast));
+
+  if (snapshot.auth === "unauthenticated") {
+    setVisible(dom.loginError, Boolean(snapshot.loginError));
+    dom.loginError.textContent = snapshot.loginError || "";
+    dom.loginBtn.disabled = snapshot.loginPending;
+    dom.loginBtn.textContent = snapshot.loginPending ? "Signing in…" : "Sign In";
+    return;
+  }
+
+  if (snapshot.auth !== "authenticated") return;
+
+  renderRuntime(snapshot);
+  renderDiag(snapshot.diag);
+  renderForm(snapshot);
+  renderDistribution(snapshot);
+  renderQrModal(snapshot.qrTarget);
 }
 
 async function fetchConfig() {
-  try {
-    const res = await fetch(`${apiBase}/config`);
-    const data = await readJsonSafe(res);
-    if (!res.ok || !data?.ok) {
-      store.dispatch({
-        type: "CONFIG_LOAD_FAILED",
-        error: `Failed to load config (HTTP ${res.status})`
-      });
-      return;
-    }
+  const res = await requestJson("/config");
+  if (!res.ok) {
     store.dispatch({
-      type: "CONFIG_LOADED",
-      server: data.server,
-      config: data.config
+      type: "CONFIG_LOAD_FAILED",
+      error: res.networkError ? "Network error loading configuration" : `Failed to load config (HTTP ${res.status})`
     });
-  } catch {
-    store.dispatch({ type: "CONFIG_LOAD_FAILED", error: "Network error loading configuration" });
+    return;
   }
-}
-
-async function runDiagnostics() {
-  store.dispatch({ type: "DIAG_STARTED" });
-  try {
-    const res = await fetch(`${apiBase}/diag`, { method: "POST" });
-    const data = await readJsonSafe(res);
-    if (!res.ok || !data?.ok) {
-      store.dispatch({ type: "DIAG_FAILED", error: `Diagnostics failed (HTTP ${res.status})` });
-      return;
-    }
-    store.dispatch({ type: "DIAG_SUCCEEDED", result: data });
-  } catch {
-    store.dispatch({ type: "DIAG_FAILED", error: "Network error running diagnostics" });
-  }
+  store.dispatch({
+    type: "CONFIG_LOADED",
+    server: res.data.server,
+    config: res.data.config
+  });
 }
 
 async function bootstrap() {
   store.subscribe(render);
   render(store.getSnapshot());
-
   if (isStandalonePages) return;
 
-  try {
-    const res = await fetch(`${apiBase}/status`);
-    const data = await readJsonSafe(res);
-    const authenticated = Boolean(res.ok && data?.authenticated);
-    store.dispatch({ type: "AUTH_STATUS_LOADED", authenticated });
-    if (authenticated) {
-      await fetchConfig();
-    }
-  } catch {
-    store.dispatch({ type: "AUTH_STATUS_LOADED", authenticated: false });
+  const res = await requestJson("/status");
+  const authenticated = Boolean(res.status === 200 && res.data?.authenticated);
+  store.dispatch({ type: "AUTH_STATUS_LOADED", authenticated });
+  if (authenticated) {
+    await fetchConfig();
   }
 }
 
 dom.loginForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   store.dispatch({ type: "LOGIN_STARTED" });
-  try {
-    const res = await fetch(`${apiBase}/login`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ password: dom.loginPassword.value })
-    });
-    const data = await readJsonSafe(res);
-    if (res.ok && data?.ok) {
-      dom.loginPassword.value = "";
-      store.dispatch({ type: "LOGIN_SUCCEEDED" });
-      await fetchConfig();
-      notify("Signed in");
-    } else if (res.status === 429) {
-      const waitSec = data?.retryAfterSec || 60;
-      store.dispatch({ type: "LOGIN_FAILED", error: `Too many attempts. Retry in ${waitSec}s.` });
-    } else {
-      store.dispatch({ type: "LOGIN_FAILED", error: "Invalid admin token" });
-    }
-  } catch {
+  const res = await requestJson("/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ password: dom.loginPassword.value })
+  });
+  if (res.ok) {
+    dom.loginPassword.value = "";
+    store.dispatch({ type: "LOGIN_SUCCEEDED" });
+    await fetchConfig();
+    notify("Signed in");
+  } else if (res.networkError) {
     store.dispatch({ type: "LOGIN_FAILED", error: "Connection failed" });
+  } else if (res.status === 429) {
+    store.dispatch({ type: "LOGIN_FAILED", error: `Too many attempts. Retry in ${res.data?.retryAfterSec || 60}s.` });
+  } else {
+    store.dispatch({ type: "LOGIN_FAILED", error: "Invalid admin token" });
   }
 });
 
@@ -415,41 +418,41 @@ dom.logoutBtn.addEventListener("click", async () => {
     clearTimeout(inputTimer);
     inputTimer = null;
   }
-  try {
-    await fetch(`${apiBase}/logout`, { method: "POST" });
-  } catch { }
+  await requestJson("/logout", { method: "POST" });
   store.dispatch({ type: "LOGOUT_SUCCEEDED" });
   notify("Signed out");
 });
 
-dom.diagBtn.addEventListener("click", () => {
-  runDiagnostics();
+dom.diagBtn.addEventListener("click", async () => {
+  store.dispatch({ type: "DIAG_STARTED" });
+  const res = await requestJson("/diag", { method: "POST" });
+  if (!res.ok) {
+    store.dispatch({
+      type: "DIAG_FAILED",
+      error: res.networkError ? "Network error running diagnostics" : `Diagnostics failed (HTTP ${res.status})`
+    });
+    return;
+  }
+  store.dispatch({ type: "DIAG_SUCCEEDED", result: res.data });
 });
 
-dom.cfgPrefix.addEventListener("input", scheduleTextInputFlush);
-dom.cfgPrefix.addEventListener("blur", flushPendingTextInputs);
-dom.cfgPreferred.addEventListener("input", scheduleTextInputFlush);
-dom.cfgPreferred.addEventListener("blur", flushPendingTextInputs);
+for (const [, el] of TEXT_FIELDS) {
+  el.addEventListener("input", scheduleTextInputFlush);
+  el.addEventListener("blur", flushPendingTextInputs);
+}
 
-dom.chkXhttp.addEventListener("change", (e) => {
-  flushPendingTextInputs();
-  store.dispatch({ type: "FORM_FIELD_CHANGED", field: "useXhttp", value: e.target.checked });
-});
-dom.chkWs.addEventListener("change", (e) => {
-  flushPendingTextInputs();
-  store.dispatch({ type: "FORM_FIELD_CHANGED", field: "useWs", value: e.target.checked });
-});
-dom.chk0Rtt.addEventListener("change", (e) => {
-  flushPendingTextInputs();
-  store.dispatch({ type: "FORM_FIELD_CHANGED", field: "enable0Rtt", value: e.target.checked });
-});
+for (const [field, el] of TOGGLE_FIELDS) {
+  el.addEventListener("change", (e) => {
+    flushPendingTextInputs();
+    store.dispatch({ type: "FORM_FIELD_CHANGED", field, value: e.target.checked });
+  });
+}
 
-dom.filterProtocol.addEventListener("change", (e) => {
-  store.dispatch({ type: "FILTER_CHANGED", field: "protocol", value: e.target.value });
-});
-dom.filterTransport.addEventListener("change", (e) => {
-  store.dispatch({ type: "FILTER_CHANGED", field: "transport", value: e.target.value });
-});
+for (const [field, el] of FILTER_FIELDS) {
+  el.addEventListener("change", (e) => {
+    store.dispatch({ type: "FILTER_CHANGED", field, value: e.target.value });
+  });
+}
 
 dom.distributionForm.addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -458,31 +461,24 @@ dom.distributionForm.addEventListener("submit", async (e) => {
   if (!snap.canSave) return;
 
   store.dispatch({ type: "SAVE_STARTED" });
-  const payload = {
-    config: buildSaveConfig(snap.form),
-    feeds: {
-      default: snap.compiled.base64Feed
-    }
-  };
-
-  try {
-    const res = await fetch(`${apiBase}/save`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload)
+  const res = await requestJson("/save", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      config: buildSaveConfig(snap.form),
+      feeds: { default: snap.compiled.base64Feed }
+    })
+  });
+  if (res.ok) {
+    store.dispatch({ type: "SAVE_SUCCEEDED", timestamp: res.data.timestamp });
+    notify("Saved");
+  } else {
+    store.dispatch({
+      type: "SAVE_FAILED",
+      error: res.networkError
+        ? "Network error saving configuration"
+        : `Save failed: ${res.data?.error || `HTTP ${res.status}`}`
     });
-    const data = await readJsonSafe(res);
-    if (res.ok && data?.ok) {
-      store.dispatch({ type: "SAVE_SUCCEEDED", timestamp: data.timestamp });
-      notify("Saved");
-    } else {
-      store.dispatch({
-        type: "SAVE_FAILED",
-        error: `Save failed: ${data?.error || `HTTP ${res.status}`}`
-      });
-    }
-  } catch {
-    store.dispatch({ type: "SAVE_FAILED", error: "Network error saving configuration" });
   }
 });
 
