@@ -432,6 +432,7 @@
         wsPath: '/relay',
         uuid: '',
         token: '',
+        feedToken: '',
         hasProtocolA: false,
         hasProtocolB: false
       };
@@ -521,10 +522,16 @@
 
       function updateFeedUrl() {
         const host = serverFacts.host || window.location.hostname;
-        const token = serverFacts.token || serverFacts.uuid || '';
+        const token = serverFacts.feedToken || '';
         const port = window.location.port ? `:${window.location.port}` : '';
         const proto = window.location.protocol;
-        feedUrlInput.value = `${proto}//${host}${port}/feed?token=${encodeURIComponent(token)}`;
+        if (!token) {
+          feedUrlInput.value = '未在 Worker 中配置 FEED_TOKEN 环境变量';
+          copyFeedBtn.disabled = true;
+        } else {
+          feedUrlInput.value = `${proto}//${host}${port}/feed?token=${encodeURIComponent(token)}`;
+          copyFeedBtn.disabled = false;
+        }
         feedSection.classList.remove('hidden');
       }
 
