@@ -127,6 +127,9 @@ test("encodeQrMatrix and renderQrSvg generate valid finder/timing patterns up to
 
 test("store state transitions are pure, immutable, and derive dirty/canSave flags", () => {
   const store = createStore(createInitialState({ origin: "https://relay.example" }));
+  assert.equal(store.getSnapshot().configLoaded, false);
+  store.dispatch({ type: "AUTH_STATUS_LOADED", authenticated: true });
+  assert.equal(store.getSnapshot().configLoaded, false);
   store.dispatch({
     type: "CONFIG_LOADED",
     server: {
@@ -150,6 +153,7 @@ test("store state transitions are pure, immutable, and derive dirty/canSave flag
   });
 
   let snap = store.getSnapshot();
+  assert.equal(snap.configLoaded, true);
   assert.equal(snap.dirty, false);
   assert.equal(snap.canSave, true);
   assert.equal(snap.compiled.nodes.length, 1);

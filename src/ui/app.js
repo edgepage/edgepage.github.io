@@ -176,7 +176,7 @@ function renderRuntime(snapshot) {
     ? snapshot.configError
     : !snapshot.server.configOk
       ? `Relay configuration error: ${snapshot.server.configError || "UNKNOWN"}`
-      : !snapshot.hasAnyProtocol
+      : snapshot.configLoaded && !snapshot.hasAnyProtocol
         ? "Missing server credentials: configure UUID or TOKEN in Worker settings."
         : "";
   setVisible(dom.serverAlert, Boolean(alertMsg));
@@ -385,10 +385,10 @@ async function bootstrap() {
 
   const res = await requestJson("/status");
   const authenticated = Boolean(res.status === 200 && res.data?.authenticated);
-  store.dispatch({ type: "AUTH_STATUS_LOADED", authenticated });
   if (authenticated) {
     await fetchConfig();
   }
+  store.dispatch({ type: "AUTH_STATUS_LOADED", authenticated });
 }
 
 dom.loginForm.addEventListener("submit", async (e) => {
@@ -401,8 +401,8 @@ dom.loginForm.addEventListener("submit", async (e) => {
   });
   if (res.ok) {
     dom.loginPassword.value = "";
-    store.dispatch({ type: "LOGIN_SUCCEEDED" });
     await fetchConfig();
+    store.dispatch({ type: "LOGIN_SUCCEEDED" });
     notify("Signed in");
   } else if (res.networkError) {
     store.dispatch({ type: "LOGIN_FAILED", error: "Connection failed" });

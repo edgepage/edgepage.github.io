@@ -119,6 +119,7 @@ export function createInitialState({ isStandalonePages = false, origin = "" } = 
     filters: Object.freeze({ protocol: "all", transport: "all" }),
     saving: false,
     saveError: null,
+    configLoaded: false,
     configError: null,
     lastSavedAt: null,
     diag: Object.freeze({ loading: false, result: null, error: null }),
@@ -162,6 +163,8 @@ export function reduceState(state, command) {
       return deriveState({
         ...state,
         auth: "unauthenticated",
+        configLoaded: false,
+        configError: null,
         qrTarget: null,
         diag: Object.freeze({ loading: false, result: null, error: null })
       });
@@ -196,6 +199,7 @@ export function reduceState(state, command) {
         server,
         savedForm: loadedForm,
         form: loadedForm,
+        configLoaded: true,
         configError: null
       });
     }
