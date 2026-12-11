@@ -211,31 +211,16 @@
           </section>
         </div>
 
-        <section class="tray output-tray" aria-label="Pass Inspector">
+        <section class="tray output-tray" aria-label="Pool Preview">
           <div class="tray-head">
             <div class="row">
-              <span>Pass Inspector</span>
-              <span id="inspector-badge" class="badge">Root (Env)</span>
+              <span>Pool Preview</span>
+              <span class="badge">Root (Env)</span>
             </div>
-            <div class="row">
-              <select id="inspector-pass-select" class="hidden" aria-label="Select pass to inspect"></select>
-              <span id="nodes-meta" class="muted"></span>
-            </div>
+            <span id="nodes-meta" class="muted"></span>
           </div>
           <div class="tray-body pad stack output-body">
-            <div class="field">
-              <label for="feed-url-input">Subscription URL</label>
-              <div class="row">
-                <input type="text" id="feed-url-input" class="mono" readonly>
-                <button type="button" class="btn btn-secondary btn-sm" id="copy-feed-btn">Copy</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="qr-feed-btn">QR Code</button>
-              </div>
-            </div>
-
-            <div class="divider"></div>
-
             <div class="field output-field">
-              <label for="raw-nodes-view">Direct Links</label>
               <div class="toolbar">
                 <div class="row">
                   <select id="filter-protocol" aria-label="Filter by protocol">
@@ -410,6 +395,8 @@
             <label class="check"><input type="checkbox" id="pass-allow-relay"> Allow RELAY fallback</label>
             <label class="check"><input type="checkbox" id="pass-enabled"> Enabled</label>
           </div>
+
+          <button type="button" class="btn btn-secondary hidden" id="pass-copy-links-btn">Copy Direct Links</button>
 
           <div class="row modal-actions">
             <button type="button" class="btn btn-danger hidden" id="pass-delete-btn">Delete Pass</button>

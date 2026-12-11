@@ -19,6 +19,7 @@ import { encodeQrMatrix, renderQrSvg } from "../src/core/qr.js";
 import {
   buildGrantUpsertPayload,
   buildSaveConfig,
+  compileGrantDirectLinks,
   createInitialState,
   createStore,
   MAX_FEED_PAYLOAD_BYTES,
@@ -310,7 +311,6 @@ test("store state transitions are pure, immutable, and derive dirty/canSave flag
   assert.equal(snap.dirty, false);
   assert.equal(snap.canSave, true);
   assert.equal(snap.compiled.nodes.length, 2);
-  assert.equal(snap.feedUrl, "https://relay.example/feed?token=feed-tk");
 
   snap = store.dispatch({
     type: "FORM_FIELD_CHANGED",
@@ -348,8 +348,7 @@ test("store derives visiblePlainText for filters and enforces backend template l
     },
     config: {
       nodePrefix: "ER",
-      preferredIps: ["104.16.1.1#HK"],
-      enable0Rtt: true
+      preferredIps: ["104.16.1.1#HK"]
     }
   });
 
@@ -371,7 +370,7 @@ test("store derives visiblePlainText for filters and enforces backend template l
   assert.equal("useIpv6" in cfg, false);
 });
 
-test("Pass Inspector scopes nodes to selected pass including allowAddresses, and resets stale filters", () => {
+test("compileGrantDirectLinks scopes nodes to grant rules and Pool Preview reflects root env", () => {
   const store = createStore(createInitialState({ origin: "https://relay.example" }));
   store.dispatch({
     type: "CONFIG_LOADED",
@@ -380,7 +379,6 @@ test("Pass Inspector scopes nodes to selected pass including allowAddresses, and
       wsPath: "/edge",
       uuid: "11111111-2222-4333-8444-555555555555",
       token: "tok",
-      feedToken: "feed-tk",
       hasProtocolA: true,
       hasProtocolB: true,
       hasKv: true,
@@ -393,57 +391,28 @@ test("Pass Inspector scopes nodes to selected pass including allowAddresses, and
     }
   });
 
-  store.dispatch({
-    type: "GRANTS_LOADED",
-    grants: [
-      {
-        id: "g-admin",
-        label: "Admin",
-        enabled: true,
-        expiresAt: 0,
-        allowRelay: true,
-        allowTransports: null,
-        allowAddresses: null,
-        hasProtocolA: true,
-        hasProtocolB: true,
-        uuid: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
-        token: "admin-b",
-        feedToken: "feed-admin"
-      },
-      {
-        id: "g-guest",
-        label: "Guest",
-        enabled: true,
-        expiresAt: 0,
-        allowRelay: false,
-        allowTransports: ["post"],
-        allowAddresses: ["ipv4"],
-        hasProtocolA: true,
-        hasProtocolB: false,
-        uuid: "22222222-3333-4444-8555-666666666666",
-        token: null,
-        feedToken: "feed-guest"
-      }
-    ]
-  });
-
   let snap = store.getSnapshot();
-  assert.equal(snap.selectedGrantId, "g-admin");
   assert.equal(snap.compiled.nodes.length, 12);
-  assert.equal(snap.feedUrl, "https://relay.example/feed?token=feed-admin");
 
-  snap = store.dispatch({ type: "FILTER_CHANGED", field: "protocol", value: "B" });
-  assert.equal(snap.visibleNodes.length, 6);
+  const guestGrant = {
+    id: "g-guest",
+    label: "Guest",
+    enabled: true,
+    expiresAt: 0,
+    allowRelay: false,
+    allowTransports: ["post"],
+    allowAddresses: ["ipv4"],
+    hasProtocolA: true,
+    hasProtocolB: false,
+    uuid: "22222222-3333-4444-8555-666666666666",
+    token: null,
+    feedToken: "feed-guest"
+  };
 
-  // Switching to Guest (Protocol A + XHTTP only + IPv4 only) resets stale "B" filter and compiles only 1 node
-  snap = store.dispatch({ type: "PASS_SELECTED", grantId: "g-guest" });
-  assert.equal(snap.compiled.nodes.length, 1);
-  assert.equal(snap.filters.protocol, "all");
-  assert.equal(snap.inspector.hasProtocolB, false);
-  assert.equal(snap.inspector.hasWs, false);
-  assert.equal(snap.feedUrl, "https://relay.example/feed?token=feed-guest");
-  assert.ok(snap.compiled.nodes[0].uri.includes("22222222-3333-4444-8555-666666666666"));
-  assert.ok(snap.compiled.nodes[0].uri.includes("@104.16.1.1:443"));
+  const guestLinks = compileGrantDirectLinks(snap.server, snap.form, guestGrant);
+  assert.equal(guestLinks.nodes.length, 1);
+  assert.ok(guestLinks.plainText.includes("22222222-3333-4444-8555-666666666666"));
+  assert.ok(guestLinks.plainText.includes("@104.16.1.1:443"));
 
   // Unbound KV blocks saving even when all pool fields are valid
   store.dispatch({

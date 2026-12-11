@@ -4,6 +4,7 @@ import { renderQrSvg } from "../core/qr.js";
 import {
   buildGrantUpsertPayload,
   buildSaveConfig,
+  compileGrantDirectLinks,
   createInitialState,
   createStore,
   summarizeGrant
@@ -53,11 +54,6 @@ const dom = {
   payloadError: document.getElementById("payload-error"),
   saveError: document.getElementById("save-error"),
   saveBtn: document.getElementById("save-btn"),
-  inspectorBadge: document.getElementById("inspector-badge"),
-  inspectorPassSelect: document.getElementById("inspector-pass-select"),
-  feedUrlInput: document.getElementById("feed-url-input"),
-  copyFeedBtn: document.getElementById("copy-feed-btn"),
-  qrFeedBtn: document.getElementById("qr-feed-btn"),
   filterProtocol: document.getElementById("filter-protocol"),
   filterTransport: document.getElementById("filter-transport"),
   nodesMeta: document.getElementById("nodes-meta"),
@@ -119,6 +115,7 @@ const dom = {
   passMaxConc: document.getElementById("pass-max-conc"),
   passAllowRelay: document.getElementById("pass-allow-relay"),
   passEnabled: document.getElementById("pass-enabled"),
+  passCopyLinksBtn: document.getElementById("pass-copy-links-btn"),
   passDeleteBtn: document.getElementById("pass-delete-btn"),
   passSaveBtn: document.getElementById("pass-save-btn"),
   toast: document.getElementById("toast")
@@ -140,7 +137,6 @@ let inputTimer = null;
 let lastRenderedDiag = null;
 let lastRenderedUsageKey = null;
 let lastRenderedGrantsKey = null;
-let lastRenderedSelectedGrantId = null;
 let lastRenderedHasKv = null;
 let lastRenderedRawText = null;
 let lastRenderedQrUri = null;
@@ -464,57 +460,17 @@ function renderForm(snapshot) {
 }
 
 function renderDistribution(snapshot) {
-  const { inspector, grants } = snapshot;
-  dom.inspectorBadge.textContent = inspector.label;
-
-  const hasPassList = snapshot.server.hasKv !== false && grants.items.length > 0;
-  setVisible(dom.inspectorPassSelect, hasPassList);
-  if (hasPassList) {
-    const existingOpts = Array.from(dom.inspectorPassSelect.options).map((o) => `${o.value}:${o.textContent}`);
-    const nextOpts = grants.items.map((g) => `${g.id}:${g.label || g.id}`);
-    if (existingOpts.join("|") !== nextOpts.join("|")) {
-      dom.inspectorPassSelect.replaceChildren(
-        ...grants.items.map((g) => {
-          const opt = document.createElement("option");
-          opt.value = g.id;
-          opt.textContent = g.label || g.id;
-          return opt;
-        })
-      );
-    }
-    if (snapshot.selectedGrantId && dom.inspectorPassSelect.value !== snapshot.selectedGrantId) {
-      dom.inspectorPassSelect.value = snapshot.selectedGrantId;
-    }
+  const serverHasA = Boolean(snapshot.server.hasProtocolA && snapshot.server.uuid);
+  const serverHasB = Boolean(snapshot.server.hasProtocolB && snapshot.server.token);
+  const activeMap = { A: serverHasA, B: serverHasB };
+  for (const opt of dom.filterProtocol.options) {
+    if (opt.value === "all") continue;
+    const active = Boolean(activeMap[opt.value]);
+    opt.disabled = !active;
+    opt.hidden = !active;
   }
-
-  if (inspector.feedUrl) {
-    dom.feedUrlInput.value = inspector.feedUrl;
-    dom.copyFeedBtn.disabled = false;
-    dom.qrFeedBtn.disabled = false;
-  } else {
-    dom.feedUrlInput.value = inspector.isPass
-      ? "No feed token on pass"
-      : snapshot.server.hasKv !== false
-        ? "Issue an access pass below for /feed"
-        : "FEED_TOKEN is not configured";
-    dom.copyFeedBtn.disabled = true;
-    dom.qrFeedBtn.disabled = true;
-  }
-
-  const optionActive = {
-    protocol: { A: inspector.hasProtocolA, B: inspector.hasProtocolB },
-    transport: { xhttp: inspector.hasXhttp, ws: inspector.hasWs }
-  };
-  for (const [field, el] of FILTER_FIELDS) {
-    const activeMap = optionActive[field];
-    for (const opt of el.options) {
-      if (opt.value === "all") continue;
-      const active = Boolean(activeMap[opt.value]);
-      opt.disabled = !active;
-      opt.hidden = !active;
-    }
-    el.value = snapshot.filters[field];
-  }
+  dom.filterProtocol.value = snapshot.filters.protocol;
+  dom.filterTransport.value = snapshot.filters.transport;
 
   const visibleCount = snapshot.visibleNodes.length;
   const totalCount = snapshot.compiled.nodes.length;
@@ -562,16 +518,11 @@ function renderPasses(snapshot) {
     ? "Loading…"
     : `${count} ${count === 1 ? "pass" : "passes"}`;
 
-  if (
-    lastRenderedGrantsKey === grants &&
-    lastRenderedHasKv === hasKv &&
-    lastRenderedSelectedGrantId === snapshot.selectedGrantId
-  ) {
+  if (lastRenderedGrantsKey === grants && lastRenderedHasKv === hasKv) {
     return;
   }
   lastRenderedGrantsKey = grants;
   lastRenderedHasKv = hasKv;
-  lastRenderedSelectedGrantId = snapshot.selectedGrantId;
 
   if (!hasKv) {
     dom.passesList.replaceChildren();
@@ -590,9 +541,8 @@ function renderPasses(snapshot) {
   dom.passesList.replaceChildren(
     ...grants.items.map((grant) => {
       const summary = summarizeGrant(grant, nowMs);
-      const isSelected = grant.id === snapshot.selectedGrantId;
       const li = document.createElement("li");
-      li.className = isSelected ? "pass-row is-selected" : "pass-row";
+      li.className = "pass-row";
 
       const main = document.createElement("div");
       main.className = "pass-main";
@@ -630,15 +580,6 @@ function renderPasses(snapshot) {
 
       const actions = document.createElement("div");
       actions.className = "pass-actions";
-
-      const inspectBtn = document.createElement("button");
-      inspectBtn.type = "button";
-      inspectBtn.className = "btn btn-secondary btn-xs";
-      inspectBtn.textContent = isSelected ? "Inspecting" : "Inspect";
-      inspectBtn.disabled = isSelected;
-      inspectBtn.addEventListener("click", () => {
-        store.dispatch({ type: "PASS_SELECTED", grantId: grant.id });
-      });
 
       const passFeedUrl = buildFeedUrl(snapshot.origin, grant.feedToken);
       const copyBtn = document.createElement("button");
@@ -686,7 +627,7 @@ function renderPasses(snapshot) {
         store.dispatch({ type: "PASS_MODAL_OPENED", grant });
       });
 
-      actions.append(inspectBtn, copyBtn, qrBtn, toggleBtn, editBtn);
+      actions.append(copyBtn, qrBtn, toggleBtn, editBtn);
       li.append(main, actions);
       return li;
     })
@@ -729,6 +670,7 @@ function renderPassModal(snapshot) {
 
   setVisible(dom.passModalError, Boolean(modal.error));
   dom.passModalError.textContent = modal.error || "";
+  setVisible(dom.passCopyLinksBtn, isEdit);
   setVisible(dom.passDeleteBtn, isEdit);
   dom.passDeleteBtn.disabled = snapshot.grants.saving;
   dom.passSaveBtn.disabled = snapshot.grants.saving;
@@ -801,7 +743,6 @@ async function submitGrantMutation(body, successMsg, closeModal) {
   store.dispatch({
     type: "GRANT_MUTATION_SUCCEEDED",
     grants: res.data.grants,
-    selectId: res.data.grant?.id,
     closeModal
   });
   notify(successMsg);
@@ -1000,10 +941,6 @@ for (const [field, el] of FILTER_FIELDS) {
   });
 }
 
-dom.inspectorPassSelect.addEventListener("change", (e) => {
-  store.dispatch({ type: "PASS_SELECTED", grantId: e.target.value });
-});
-
 dom.distributionForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   flushPendingTextInputs();
@@ -1029,18 +966,6 @@ dom.distributionForm.addEventListener("submit", async (e) => {
         ? "Network error saving configuration"
         : `Save failed: ${res.data?.error || `HTTP ${res.status}`}`
     });
-  }
-});
-
-dom.copyFeedBtn.addEventListener("click", () => {
-  const { feedUrl } = store.getSnapshot();
-  if (feedUrl) copyText(feedUrl, "Copied subscription URL");
-});
-
-dom.qrFeedBtn.addEventListener("click", () => {
-  const { feedUrl } = store.getSnapshot();
-  if (feedUrl) {
-    store.dispatch({ type: "QR_SELECTED", target: { label: "Subscription QR", uri: feedUrl } });
   }
 });
 
@@ -1127,6 +1052,21 @@ dom.passForm.addEventListener("submit", (e) => {
   }
   const msg = snap.passModal.mode === "edit" ? "Pass updated" : "Pass issued";
   void submitGrantMutation(built.body, msg, true);
+});
+dom.passCopyLinksBtn.addEventListener("click", () => {
+  flushPendingTextInputs();
+  const snap = store.getSnapshot();
+  const grant = snap.grants.items.find((g) => g.id === snap.passModal?.grantId);
+  if (!grant) return;
+  const compiled = compileGrantDirectLinks(snap.server, snap.form, grant);
+  if (compiled.nodes.length === 0) {
+    notify("No matching links for this pass");
+    return;
+  }
+  void copyText(
+    compiled.plainText,
+    `Copied ${compiled.nodes.length} ${compiled.nodes.length === 1 ? "link" : "links"}`
+  );
 });
 dom.passDeleteBtn.addEventListener("click", () => {
   const snap = store.getSnapshot();
