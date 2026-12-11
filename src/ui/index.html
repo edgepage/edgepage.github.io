@@ -140,52 +140,37 @@
           </div>
         </section>
 
+        <div id="server-alert" class="banner banner-danger hidden" role="alert"></div>
+
+        <div class="runtime-strip" aria-label="Runtime status">
+          <div class="row">
+            <span class="muted mono" id="fact-host">-</span>
+            <span class="runtime-sep" aria-hidden="true">·</span>
+            <span class="muted">Path <code class="mono" id="fact-wspath">-</code></span>
+            <span class="runtime-sep" aria-hidden="true">·</span>
+            <button type="button" class="runtime-link" id="fact-relays" title="Run upstream diagnostics">-</button>
+          </div>
+          <span id="fact-env-root" class="badge hidden"></span>
+        </div>
+
+        <section id="diag-panel" class="tray hidden" aria-label="Edge diagnostics">
+          <div class="tray-head">
+            <span>Diagnostics</span>
+            <span id="diag-summary" class="muted"></span>
+          </div>
+          <div class="tray-body">
+            <div id="diag-error" class="banner banner-danger diag-banner hidden"></div>
+            <ul id="diag-list" class="kv-list"></ul>
+          </div>
+        </section>
+
         <div class="workspace">
-        <div class="stack">
-          <div id="server-alert" class="banner banner-danger hidden" role="alert"></div>
-
-          <section class="tray" aria-label="Runtime status">
-            <div class="tray-head">
-              <span>Runtime</span>
-              <span class="muted mono" id="fact-host">-</span>
-            </div>
-            <dl class="tray-body kv-list">
-              <div class="kv-row">
-                <dt>Path</dt>
-                <dd><code id="fact-wspath">-</code></dd>
-              </div>
-              <div class="kv-row">
-                <dt>VLESS</dt>
-                <dd><span id="fact-proto-a" class="status-chip is-muted">-</span></dd>
-              </div>
-              <div class="kv-row">
-                <dt>Trojan</dt>
-                <dd><span id="fact-proto-b" class="status-chip is-muted">-</span></dd>
-              </div>
-              <div class="kv-row">
-                <dt>Upstream</dt>
-                <dd><code id="fact-relays">-</code></dd>
-              </div>
-            </dl>
-          </section>
-
-          <section id="diag-panel" class="tray hidden" aria-label="Edge diagnostics">
-            <div class="tray-head">
-              <span>Diagnostics</span>
-              <span id="diag-summary" class="muted"></span>
-            </div>
-            <div class="tray-body">
-              <div id="diag-error" class="banner banner-danger diag-banner hidden"></div>
-              <ul id="diag-list" class="kv-list"></ul>
-            </div>
-          </section>
-
           <section class="tray" aria-label="Endpoint Pool">
             <div class="tray-head">
               <span>Endpoint Pool</span>
               <button type="button" class="btn btn-secondary btn-xs" id="endpoints-tool-btn">Import / Generate</button>
             </div>
-            <div class="tray-body pad">
+            <div class="tray-body pad stack">
               <form id="distribution-form" class="stack">
                 <div class="field">
                   <label for="cfg-prefix">Label Prefix</label>
@@ -207,63 +192,65 @@
 
                 <button type="submit" class="btn btn-primary" id="save-btn">Save Pool</button>
               </form>
+
+              <div class="divider"></div>
+
+              <details id="pool-preview-details" class="pool-preview">
+                <summary class="pool-preview-summary">
+                  <div class="row">
+                    <span>Preview</span>
+                    <span id="pool-preview-badge" class="badge">Root (Env)</span>
+                  </div>
+                  <div class="row">
+                    <span id="nodes-meta" class="muted"></span>
+                    <span class="pool-chevron muted" aria-hidden="true">▾</span>
+                  </div>
+                </summary>
+                <div class="field pool-preview-body">
+                  <div class="toolbar">
+                    <div class="row">
+                      <select id="filter-protocol" aria-label="Filter by protocol">
+                        <option value="all">All Protocols</option>
+                        <option value="A">VLESS</option>
+                        <option value="B">Trojan</option>
+                      </select>
+                      <select id="filter-transport" aria-label="Filter by transport">
+                        <option value="all">All Transports</option>
+                        <option value="xhttp">XHTTP</option>
+                        <option value="ws">WebSocket</option>
+                      </select>
+                    </div>
+                    <button type="button" class="btn btn-secondary btn-sm" id="copy-visible-btn">
+                      Copy (<span id="visible-count">0</span>)
+                    </button>
+                  </div>
+                  <textarea id="raw-nodes-view" class="raw-nodes raw-nodes-compact mono" readonly spellcheck="false"
+                    placeholder="No matching links"></textarea>
+                </div>
+              </details>
+            </div>
+          </section>
+
+          <section id="passes-panel" class="tray" aria-label="Access Passes">
+            <div class="tray-head">
+              <div class="row">
+                <span>Access Passes</span>
+                <span id="passes-count" class="badge">0 passes</span>
+              </div>
+              <button type="button" class="btn btn-secondary btn-xs" id="issue-pass-btn">Issue Pass</button>
+            </div>
+            <div class="tray-body">
+              <div id="passes-error" class="banner banner-danger diag-banner hidden" role="alert"></div>
+              <p id="passes-no-kv" class="muted pad hidden">
+                Bind a KV namespace named <code>KV</code> to issue and manage per-user access passes.
+              </p>
+              <ul id="passes-list" class="kv-list"></ul>
+            </div>
+            <div id="passes-foot" class="tray-foot hidden">
+              <span>Click <strong>Save Pool</strong> in Endpoint Pool at least once to publish the shared <code>/feed</code> template for passes.</span>
             </div>
           </section>
         </div>
-
-        <section class="tray output-tray" aria-label="Pool Preview">
-          <div class="tray-head">
-            <div class="row">
-              <span>Pool Preview</span>
-              <span id="pool-preview-badge" class="badge">Root (Env)</span>
-            </div>
-            <span id="nodes-meta" class="muted"></span>
-          </div>
-          <div class="tray-body pad stack output-body">
-            <div class="field output-field">
-              <div class="toolbar">
-                <div class="row">
-                  <select id="filter-protocol" aria-label="Filter by protocol">
-                    <option value="all">All Protocols</option>
-                    <option value="A">VLESS</option>
-                    <option value="B">Trojan</option>
-                  </select>
-                  <select id="filter-transport" aria-label="Filter by transport">
-                    <option value="all">All Transports</option>
-                    <option value="xhttp">XHTTP</option>
-                    <option value="ws">WebSocket</option>
-                  </select>
-                </div>
-                <button type="button" class="btn btn-secondary btn-sm" id="copy-visible-btn">
-                  Copy (<span id="visible-count">0</span>)
-                </button>
-              </div>
-              <textarea id="raw-nodes-view" class="raw-nodes mono" readonly spellcheck="false"
-                placeholder="No matching links"></textarea>
-            </div>
-          </div>
-        </section>
-        </div>
-
-        <section id="passes-panel" class="tray" aria-label="Access Passes">
-          <div class="tray-head">
-            <div class="row">
-              <span>Access Passes</span>
-              <span id="passes-count" class="badge">0 passes</span>
-            </div>
-            <button type="button" class="btn btn-secondary btn-xs" id="issue-pass-btn">Issue Pass</button>
-          </div>
-          <div class="tray-body">
-            <div id="passes-error" class="banner banner-danger diag-banner hidden" role="alert"></div>
-            <p id="passes-no-kv" class="muted pad hidden">
-              Bind a KV namespace named <code>KV</code> to issue and manage per-user access passes.
-            </p>
-            <ul id="passes-list" class="kv-list"></ul>
-          </div>
-          <div id="passes-foot" class="tray-foot hidden">
-            <span>Click <strong>Save Pool</strong> in Endpoint Pool at least once to publish the shared <code>/feed</code> template for passes.</span>
-          </div>
-        </section>
       </div>
     </main>
 

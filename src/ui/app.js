@@ -40,9 +40,8 @@ const dom = {
   serverAlert: document.getElementById("server-alert"),
   factHost: document.getElementById("fact-host"),
   factWsPath: document.getElementById("fact-wspath"),
-  factProtoA: document.getElementById("fact-proto-a"),
-  factProtoB: document.getElementById("fact-proto-b"),
   factRelays: document.getElementById("fact-relays"),
+  factEnvRoot: document.getElementById("fact-env-root"),
   diagPanel: document.getElementById("diag-panel"),
   diagSummary: document.getElementById("diag-summary"),
   diagError: document.getElementById("diag-error"),
@@ -359,25 +358,20 @@ function renderRuntime(snapshot) {
   dom.serverAlert.textContent = alertMsg;
 
   dom.factHost.textContent = snapshot.server.host || "-";
-  dom.factWsPath.textContent = snapshot.server.wsPath || "Any (default /relay)";
+  dom.factWsPath.textContent = snapshot.server.wsPath || "/ (any)";
 
-  dom.factProtoA.textContent = snapshot.server.hasProtocolA
-    ? "Enabled"
-    : snapshot.server.hasKv
-      ? "Via Passes"
-      : "Off";
-  dom.factProtoA.className = snapshot.server.hasProtocolA ? "status-chip is-ok" : "status-chip";
-
-  dom.factProtoB.textContent = snapshot.server.hasProtocolB
-    ? "Enabled"
-    : snapshot.server.hasKv
-      ? "Via Passes"
-      : "Off";
-  dom.factProtoB.className = snapshot.server.hasProtocolB ? "status-chip is-ok" : "status-chip";
+  const envProtos = [];
+  if (snapshot.server.hasProtocolA) envProtos.push("VLESS");
+  if (snapshot.server.hasProtocolB) envProtos.push("Trojan");
+  setVisible(dom.factEnvRoot, envProtos.length > 0);
+  if (envProtos.length > 0) {
+    dom.factEnvRoot.textContent = `Env Root: ${envProtos.join(" + ")}`;
+  }
 
   const relayCount = snapshot.server.relays.length;
   dom.factRelays.textContent =
-    relayCount > 0 ? `${relayCount} ${relayCount === 1 ? "hop" : "hops"}` : "Direct";
+    relayCount > 0 ? `Upstream: ${relayCount} ${relayCount === 1 ? "hop" : "hops"}` : "Upstream: Direct";
+  dom.factRelays.disabled = snapshot.diag.loading;
 }
 
 function renderDiag(diag) {
@@ -857,6 +851,10 @@ dom.diagBtn.addEventListener("click", async () => {
     return;
   }
   store.dispatch({ type: "DIAG_SUCCEEDED", result: res.data });
+});
+
+dom.factRelays.addEventListener("click", () => {
+  dom.diagBtn.click();
 });
 
 dom.usageRefreshBtn.addEventListener("click", () => {
