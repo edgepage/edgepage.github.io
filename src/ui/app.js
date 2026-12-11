@@ -1,4 +1,4 @@
-import { importPreferredText } from "../core/address.js";
+import { generateSampleEndpoints, importPreferredText, mergePreferredTexts } from "../core/address.js";
 import { renderQrSvg } from "../core/qr.js";
 import { buildSaveConfig, createInitialState, createStore } from "../core/state.js";
 
@@ -42,7 +42,6 @@ const dom = {
   distributionForm: document.getElementById("distribution-form"),
   cfgPrefix: document.getElementById("cfg-prefix"),
   cfgPreferred: document.getElementById("cfg-preferred"),
-  cfgPreferredFile: document.getElementById("cfg-preferred-file"),
   preferredErrors: document.getElementById("preferred-errors"),
   chkProtoA: document.getElementById("chk-proto-a"),
   chkProtoB: document.getElementById("chk-proto-b"),
@@ -90,6 +89,12 @@ const dom = {
   qrSvgHost: document.getElementById("qr-svg-host"),
   qrUriInput: document.getElementById("qr-uri-input"),
   qrCloseBtn: document.getElementById("qr-close-btn"),
+  endpointsToolBtn: document.getElementById("endpoints-tool-btn"),
+  endpointsModal: document.getElementById("endpoints-modal"),
+  endpointsCloseBtn: document.getElementById("endpoints-close-btn"),
+  epModeAppend: document.getElementById("ep-mode-append"),
+  epImportFile: document.getElementById("ep-import-file"),
+  epGenerateBtn: document.getElementById("ep-generate-btn"),
   toast: document.getElementById("toast")
 };
 
@@ -271,7 +276,23 @@ function applyPreferredText(nextText) {
   store.dispatch({ type: "FORM_FIELD_CHANGED", field: "preferredText", value: nextText });
 }
 
-async function importPreferredFile(file) {
+function applyPreferredImport(incomingText, count, verb, mode = "replace", closeModal = false) {
+  const snap = store.getSnapshot();
+  const merged = mergePreferredTexts(snap.form.preferredText, incomingText, mode);
+  if (mode === "append" && merged.addedCount === 0) {
+    notify("All endpoints already present");
+    return;
+  }
+  applyPreferredText(merged.text);
+  if (closeModal) {
+    store.dispatch({ type: "ENDPOINTS_MODAL_CLOSED" });
+  }
+  const appliedCount = mode === "append" ? merged.addedCount : count;
+  const label = appliedCount === 1 ? "endpoint" : "endpoints";
+  notify(`${mode === "append" ? "Appended" : verb} ${appliedCount} ${label}`);
+}
+
+async function importPreferredFile(file, mode = "replace", closeModal = false) {
   if (file.size > MAX_IMPORT_FILE_BYTES) {
     notify("File too large (max 1 MiB)");
     return;
@@ -292,8 +313,7 @@ async function importPreferredFile(file) {
     notify("No valid endpoints found in file");
     return;
   }
-  applyPreferredText(imported.text);
-  notify(`Imported ${imported.entries.length} ${imported.entries.length === 1 ? "endpoint" : "endpoints"}`);
+  applyPreferredImport(imported.text, imported.entries.length, "Imported", mode, closeModal);
 }
 
 function renderRuntime(snapshot) {
@@ -531,6 +551,7 @@ function render(snapshot) {
   renderForm(snapshot);
   renderDistribution(snapshot);
   renderQrModal(snapshot.qrTarget);
+  setVisible(dom.endpointsModal, snapshot.endpointsModalOpen);
 }
 
 async function fetchUsage(refresh = false) {
@@ -687,10 +708,34 @@ dom.cfgPreferred.addEventListener("drop", (e) => {
   void importPreferredFile(file);
 });
 
-dom.cfgPreferredFile.addEventListener("change", (e) => {
+dom.epImportFile.addEventListener("change", (e) => {
   const file = e.target.files?.[0];
   e.target.value = "";
-  if (file) void importPreferredFile(file);
+  if (file) {
+    void importPreferredFile(file, dom.epModeAppend.checked ? "append" : "replace", true);
+  }
+});
+
+dom.epGenerateBtn.addEventListener("click", () => {
+  flushPendingTextInputs();
+  const snap = store.getSnapshot();
+  const generated = generateSampleEndpoints({
+    useIpv4: snap.form.useIpv4,
+    useIpv6: snap.form.useIpv6,
+    useDomain: snap.form.useDomain,
+    fallbackHost: snap.server.host
+  });
+  if (generated.entries.length === 0) {
+    notify("Select at least one address type");
+    return;
+  }
+  applyPreferredImport(
+    generated.text,
+    generated.entries.length,
+    "Generated",
+    dom.epModeAppend.checked ? "append" : "replace",
+    true
+  );
 });
 
 for (const [field, el] of TOGGLE_FIELDS) {
@@ -765,10 +810,34 @@ dom.qrModal.addEventListener("click", (e) => {
     store.dispatch({ type: "QR_SELECTED", target: null });
   }
 });
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && store.getSnapshot().qrTarget) {
-    store.dispatch({ type: "QR_SELECTED", target: null });
+dom.endpointsToolBtn.addEventListener("click", () => {
+  flushPendingTextInputs();
+  store.dispatch({ type: "ENDPOINTS_MODAL_OPENED" });
+});
+dom.endpointsCloseBtn.addEventListener("click", () => {
+  store.dispatch({ type: "ENDPOINTS_MODAL_CLOSED" });
+});
+dom.endpointsModal.addEventListener("click", (e) => {
+  if (e.target === dom.endpointsModal) {
+    store.dispatch({ type: "ENDPOINTS_MODAL_CLOSED" });
   }
+});
+dom.endpointsModal.addEventListener("dragover", (e) => {
+  if (!e.dataTransfer?.types?.includes("Files")) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = "copy";
+});
+dom.endpointsModal.addEventListener("drop", (e) => {
+  const file = e.dataTransfer?.files?.[0];
+  if (!file) return;
+  e.preventDefault();
+  void importPreferredFile(file, dom.epModeAppend.checked ? "append" : "replace", true);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const snap = store.getSnapshot();
+  if (snap.qrTarget) store.dispatch({ type: "QR_SELECTED", target: null });
+  if (snap.endpointsModalOpen) store.dispatch({ type: "ENDPOINTS_MODAL_CLOSED" });
 });
 
 bootstrap();

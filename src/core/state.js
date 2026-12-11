@@ -168,6 +168,7 @@ export function createInitialState({ isStandalonePages = false, origin = "" } = 
     diag: Object.freeze({ loading: false, result: null, error: null }),
     usage: Object.freeze({ loading: false, data: null, error: null, updatedAt: null }),
     qrTarget: null,
+    endpointsModalOpen: false,
     toast: null
   });
 }
@@ -210,6 +211,7 @@ export function reduceState(state, command) {
         configLoaded: false,
         configError: null,
         qrTarget: null,
+        endpointsModalOpen: false,
         diag: Object.freeze({ loading: false, result: null, error: null }),
         usage: Object.freeze({ loading: false, data: null, error: null, updatedAt: null })
       });
@@ -360,6 +362,18 @@ export function reduceState(state, command) {
       return deriveState({
         ...state,
         qrTarget: command.target ? Object.freeze({ label: command.target.label, uri: command.target.uri }) : null
+      });
+
+    case "ENDPOINTS_MODAL_OPENED":
+      return deriveState({
+        ...state,
+        endpointsModalOpen: true
+      });
+
+    case "ENDPOINTS_MODAL_CLOSED":
+      return deriveState({
+        ...state,
+        endpointsModalOpen: false
       });
 
     case "TOAST_SHOWN":

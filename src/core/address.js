@@ -293,3 +293,150 @@ export function importPreferredText(rawText) {
     isCsv
   });
 }
+
+const SAMPLE_IPV4_BUCKETS = [
+  { prefixes: ["104.24", "104.25", "104.26", "104.27"], count: 2, minThird: 0, maxThird: 255 },
+  {
+    prefixes: ["104.16", "104.17", "104.18", "104.19", "104.20", "104.21", "104.22", "104.23"],
+    count: 2,
+    minThird: 0,
+    maxThird: 255
+  },
+  { prefixes: ["188.114"], count: 1, minThird: 96, maxThird: 111 },
+  {
+    prefixes: ["172.64", "172.65", "172.66", "172.67", "172.68", "172.69", "172.70", "172.71"],
+    count: 1,
+    minThird: 0,
+    maxThird: 255
+  },
+  { prefixes: ["162.158"], count: 1, minThird: 0, maxThird: 255 },
+  { prefixes: ["103.21"], count: 1, minThird: 244, maxThird: 244 }
+];
+
+const SAMPLE_IPV6_GROUPS = [
+  [
+    ["2606:4700:0", "V6-SJC"],
+    ["2606:4700:1", "V6-SJC"]
+  ],
+  [["2a06:98c1:3100", "V6-SIN"]],
+  [
+    ["2606:4700:3035", "V6-AMS"],
+    ["2606:4700:3030", "V6-AMS"],
+    ["2606:4700:10", "V6-FRA"],
+    ["2606:4700:20", "V6-FRA"]
+  ]
+];
+
+function randInt(min, max, rand) {
+  return Math.min(max, min + Math.floor(rand() * (max - min + 1)));
+}
+
+function pickDistinct(items, count, rand) {
+  const pool = [...items];
+  const limit = Math.min(count, pool.length);
+  for (let i = 0; i < limit; i++) {
+    const j = randInt(i, pool.length - 1, rand);
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool.slice(0, limit);
+}
+
+export function generateSampleEndpoints({
+  useIpv4 = true,
+  useIpv6 = true,
+  useDomain = true,
+  fallbackHost = "",
+  rand = Math.random
+} = {}) {
+  const entries = [];
+  const lines = [];
+
+  const pushEntry = (host, isIPv6, remark) => {
+    const addr = formatEndpointHost(host, isIPv6);
+    lines.push(remark ? `${addr}#${remark}` : addr);
+    entries.push(
+      Object.freeze({
+        line: entries.length + 1,
+        host,
+        port: 443,
+        isIPv6,
+        kind: isIPv6 ? "ipv6" : isValidIPv4(host) ? "ipv4" : "domain",
+        remark
+      })
+    );
+  };
+
+  if (useIpv4) {
+    for (const bucket of SAMPLE_IPV4_BUCKETS) {
+      for (const prefix of pickDistinct(bucket.prefixes, bucket.count, rand)) {
+        const third = randInt(bucket.minThird, bucket.maxThird, rand);
+        const fourth = randInt(1, 254, rand);
+        pushEntry(`${prefix}.${third}.${fourth}`, false, `CF-${prefix}`);
+      }
+    }
+  }
+
+  if (useIpv6) {
+    for (const group of SAMPLE_IPV6_GROUPS) {
+      const [[prefix48, remark]] = pickDistinct(group, 1, rand);
+      const subnet = randInt(0, 0xffff, rand).toString(16);
+      const iid = randInt(1, 0xffff, rand).toString(16);
+      pushEntry(`${prefix48}:${subnet}::${iid}`, true, remark);
+    }
+  }
+
+  const cleanHost = typeof fallbackHost === "string" ? fallbackHost.trim() : "";
+  if (useDomain && cleanHost && isValidHostname(cleanHost)) {
+    pushEntry(cleanHost, isValidIPv6(cleanHost), "Fallback");
+  }
+
+  return Object.freeze({
+    text: lines.join("\n"),
+    entries: Object.freeze(entries)
+  });
+}
+
+export function mergePreferredTexts(existingText, incomingText, mode = "replace") {
+  const incomingLines = (typeof incomingText === "string" ? incomingText : "")
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (mode !== "append") {
+    return Object.freeze({
+      text: incomingLines.join("\n"),
+      addedCount: incomingLines.length
+    });
+  }
+
+  const existingLines = (typeof existingText === "string" ? existingText : "")
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (existingLines.length === 0) {
+    return Object.freeze({
+      text: incomingLines.join("\n"),
+      addedCount: incomingLines.length
+    });
+  }
+
+  const seen = new Set(
+    parsePreferredLines(existingText).entries.map((entry) => `${entry.host.toLowerCase()}:${entry.port}`)
+  );
+  const appended = [];
+
+  for (const line of incomingLines) {
+    const parsed = parsePreferredLines(line).entries[0];
+    if (!parsed) continue;
+    const key = `${parsed.host.toLowerCase()}:${parsed.port}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    appended.push(line);
+  }
+
+  return Object.freeze({
+    text: [...existingLines, ...appended].join("\n"),
+    addedCount: appended.length
+  });
+}

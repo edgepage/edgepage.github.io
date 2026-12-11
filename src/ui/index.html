@@ -183,6 +183,7 @@
           <section class="tray" aria-label="Configuration">
             <div class="tray-head">
               <span>Configuration</span>
+              <button type="button" class="btn btn-secondary btn-xs" id="endpoints-tool-btn">Import / Generate</button>
             </div>
             <div class="tray-body pad">
               <form id="distribution-form" class="stack">
@@ -196,11 +197,8 @@
                   <textarea id="cfg-preferred" rows="4" spellcheck="false"
                     placeholder="104.16.1.1#HK&#10;[2606:4700::1]:8443#V6"></textarea>
                   <p class="field-hint">
-                    One per line: <code>host[:port]#label</code> or <code>[IPv6]:port#label</code>.
-                    Paste, drop, or <label for="cfg-preferred-file" class="hint-link">import a .csv/.txt file</label>.
-                    Leave blank to use the Worker host.
+                    One per line: <code>host[:port]#label</code> or <code>[IPv6]:port#label</code>. Leave blank to use the Worker host.
                   </p>
-                  <input type="file" id="cfg-preferred-file" class="hidden" accept=".csv,.txt,text/csv,text/plain">
                   <ul id="preferred-errors" class="error-list hidden" role="alert"></ul>
                 </div>
 
@@ -304,6 +302,44 @@
       <div class="tray-body pad stack">
         <div id="qr-svg-host" class="qr-box"></div>
         <input type="text" id="qr-uri-input" class="mono" readonly>
+      </div>
+    </div>
+  </div>
+
+  <div id="endpoints-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="endpoints-modal-title">
+    <div class="tray modal-tray modal-wide">
+      <div class="tray-head">
+        <strong id="endpoints-modal-title" class="truncate">Endpoints Tool</strong>
+        <button type="button" class="btn btn-secondary btn-sm" id="endpoints-close-btn">Close</button>
+      </div>
+      <div class="tray-body pad stack">
+        <div class="field">
+          <span class="label">Apply Mode</span>
+          <div class="checks">
+            <label class="check"><input type="radio" name="endpoints-apply-mode" id="ep-mode-replace" value="replace" checked> Replace current</label>
+            <label class="check"><input type="radio" name="endpoints-apply-mode" id="ep-mode-append" value="append"> Append &amp; deduplicate</label>
+          </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="field">
+          <label for="ep-import-file">Import File (CSV / TXT)</label>
+          <input type="file" id="ep-import-file" accept=".csv,.txt,text/csv,text/plain">
+          <p class="field-hint">
+            Supports <code>CloudflareST result.csv</code> (auto-extracts IP &amp; colo tags) or plain endpoint lists.
+          </p>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="field">
+          <span class="label">Sample Pool (Zero-Probe)</span>
+          <p class="field-hint">
+            Generates a diverse pool across high-yield Cloudflare segments matching your Address toggles, plus Worker host fallback.
+          </p>
+          <button type="button" class="btn btn-secondary" id="ep-generate-btn">Generate Sample Pool</button>
+        </div>
       </div>
     </div>
   </div>

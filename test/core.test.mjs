@@ -1,6 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyHost, importPreferredText, parsePreferredLines, parseEndpointSpec } from "../src/core/address.js";
+import {
+  classifyHost,
+  generateSampleEndpoints,
+  importPreferredText,
+  mergePreferredTexts,
+  parsePreferredLines,
+  parseEndpointSpec
+} from "../src/core/address.js";
 import { compileNodes, filterNodes, buildFeedUrl, resolveEffectiveWsPath } from "../src/core/compiler.js";
 import { encodeQrMatrix, renderQrSvg } from "../src/core/qr.js";
 import {
@@ -129,6 +136,78 @@ test("importPreferredText ignores numeric-only CSV columns and handles quoted, s
   assert.equal(emptyRes.text, "");
 });
 
+test("generateSampleEndpoints produces diverse high-yield endpoints respecting address toggles and RNG", () => {
+  let seed = 0.25;
+  const seqRand = () => {
+    seed = (seed + 0.37) % 1;
+    return seed;
+  };
+
+  const full = generateSampleEndpoints({
+    useIpv4: true,
+    useIpv6: true,
+    useDomain: true,
+    fallbackHost: "relay.example.com",
+    rand: seqRand
+  });
+  assert.equal(full.entries.length, 12);
+  assert.equal(parsePreferredLines(full.text).errors.length, 0);
+
+  const v4Entries = full.entries.filter((e) => e.kind === "ipv4");
+  const v6Entries = full.entries.filter((e) => e.kind === "ipv6");
+  const domEntries = full.entries.filter((e) => e.kind === "domain");
+  assert.equal(v4Entries.length, 8);
+  assert.equal(v6Entries.length, 3);
+  assert.equal(domEntries.length, 1);
+  assert.equal(domEntries[0].host, "relay.example.com");
+  assert.equal(domEntries[0].remark, "Fallback");
+
+  // All IPv4 picks occupy distinct /16 prefixes and avoid .0 / .255 host octets
+  const v4Prefixes = new Set(v4Entries.map((e) => e.host.split(".").slice(0, 2).join(".")));
+  assert.equal(v4Prefixes.size, 8);
+  for (const e of v4Entries) {
+    const octets = e.host.split(".").map(Number);
+    assert.ok(octets[3] >= 1 && octets[3] <= 254);
+    if (octets[0] === 188 && octets[1] === 114) {
+      assert.ok(octets[2] >= 96 && octets[2] <= 111);
+    }
+    if (octets[0] === 103 && octets[1] === 21) {
+      assert.equal(octets[2], 244);
+    }
+  }
+
+  const v4Only = generateSampleEndpoints({
+    useIpv4: true,
+    useIpv6: false,
+    useDomain: false,
+    fallbackHost: "relay.example.com",
+    rand: () => 0.5
+  });
+  assert.equal(v4Only.entries.length, 8);
+  assert.ok(v4Only.entries.every((e) => e.kind === "ipv4"));
+
+  const none = generateSampleEndpoints({
+    useIpv4: false,
+    useIpv6: false,
+    useDomain: false,
+    fallbackHost: "relay.example.com"
+  });
+  assert.equal(none.entries.length, 0);
+  assert.equal(none.text, "");
+});
+
+test("mergePreferredTexts handles replace and append deduplication", () => {
+  const existing = "104.16.1.1#Custom\n[2606:4700::1]#MyV6";
+  const incoming = "104.16.1.1#Duplicate\n104.24.2.2#CF-104.24\n[2606:4700::1]:443#DupV6";
+
+  const replaced = mergePreferredTexts(existing, incoming, "replace");
+  assert.equal(replaced.text, incoming);
+
+  const appended = mergePreferredTexts(existing, incoming, "append");
+  assert.equal(appended.addedCount, 1);
+  assert.equal(appended.text, `${existing}\n104.24.2.2#CF-104.24`);
+});
+
 test("compileNodes formats IPv6 brackets, custom ports, UTF-8 remarks, and encoded Trojan tokens", () => {
   const server = {
     host: "relay.example.com",
@@ -240,6 +319,12 @@ test("store state transitions are pure, immutable, and derive dirty/canSave flag
   snap = store.dispatch({ type: "FORM_FIELD_CHANGED", field: "useWs", value: true });
   assert.equal(snap.canSave, true);
   assert.equal(snap.compiled.nodes[0].transport, "ws");
+
+  assert.equal(snap.endpointsModalOpen, false);
+  snap = store.dispatch({ type: "ENDPOINTS_MODAL_OPENED" });
+  assert.equal(snap.endpointsModalOpen, true);
+  snap = store.dispatch({ type: "LOGOUT_SUCCEEDED" });
+  assert.equal(snap.endpointsModalOpen, false);
 });
 
 test("store derives visiblePlainText for filters and enforces backend payload limits", () => {
