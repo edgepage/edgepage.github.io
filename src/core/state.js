@@ -16,11 +16,7 @@ const TEXT_ENCODER = new TextEncoder();
 
 const DEFAULT_FORM = Object.freeze({
   prefix: "",
-  preferredText: "",
-  enable0Rtt: true,
-  useIpv4: true,
-  useIpv6: true,
-  useDomain: true
+  preferredText: ""
 });
 
 const FORM_KEYS = Object.keys(DEFAULT_FORM);
@@ -35,11 +31,7 @@ export function buildSaveConfig(form) {
     preferredIps: form.preferredText
       .split(/\r?\n/)
       .map((s) => s.trim())
-      .filter(Boolean),
-    enable0Rtt: form.enable0Rtt,
-    useIpv4: form.useIpv4,
-    useIpv6: form.useIpv6,
-    useDomain: form.useDomain
+      .filter(Boolean)
   };
 }
 
@@ -53,6 +45,9 @@ function createPassModalState(grant = null) {
       customDays: "30",
       useProtocolA: true,
       useProtocolB: false,
+      useIpv4: true,
+      useIpv6: true,
+      useDomain: true,
       transportMode: "post",
       allowRelay: true,
       maxConcurrent: "0",
@@ -64,6 +59,7 @@ function createPassModalState(grant = null) {
     Array.isArray(grant.allowTransports) && grant.allowTransports.length === 1
       ? grant.allowTransports[0]
       : "all";
+  const addrList = Array.isArray(grant.allowAddresses) ? grant.allowAddresses : null;
   return Object.freeze({
     mode: "edit",
     grantId: grant.id,
@@ -72,6 +68,9 @@ function createPassModalState(grant = null) {
     customDays: "30",
     useProtocolA: Boolean(grant.hasProtocolA),
     useProtocolB: Boolean(grant.hasProtocolB),
+    useIpv4: !addrList || addrList.includes("ipv4"),
+    useIpv6: !addrList || addrList.includes("ipv6"),
+    useDomain: !addrList || addrList.includes("domain"),
     transportMode,
     allowRelay: grant.allowRelay !== false,
     maxConcurrent: String(grant.maxConcurrent || 0),
@@ -84,6 +83,9 @@ export function buildGrantUpsertPayload(modal) {
   if (!modal) return { ok: false, error: "Invalid pass state" };
   if (!modal.useProtocolA && !modal.useProtocolB) {
     return { ok: false, error: "Select at least one protocol." };
+  }
+  if (!modal.useIpv4 && !modal.useIpv6 && !modal.useDomain) {
+    return { ok: false, error: "Select at least one address type." };
   }
 
   const maxConc = Number(modal.maxConcurrent);
@@ -113,12 +115,19 @@ export function buildGrantUpsertPayload(modal) {
         ? ["ws"]
         : null;
 
+  const selectedAddrs = [];
+  if (modal.useIpv4) selectedAddrs.push("ipv4");
+  if (modal.useIpv6) selectedAddrs.push("ipv6");
+  if (modal.useDomain) selectedAddrs.push("domain");
+  const allowAddresses = selectedAddrs.length === 3 ? null : selectedAddrs;
+
   const grant = {
     ...(modal.mode === "edit" && modal.grantId ? { id: modal.grantId } : {}),
     label: String(modal.label || "").trim(),
     enabled: Boolean(modal.enabled),
     allowRelay: Boolean(modal.allowRelay),
     allowTransports,
+    allowAddresses,
     maxConcurrent: Math.floor(maxConc),
     useProtocolA: Boolean(modal.useProtocolA),
     useProtocolB: Boolean(modal.useProtocolB),
@@ -160,6 +169,10 @@ export function summarizeGrant(grant, nowMs) {
   if (Array.isArray(grant?.allowTransports) && grant.allowTransports.length === 1) {
     badges.push(grant.allowTransports[0] === "post" ? "XHTTP only" : "WS only");
   }
+  if (Array.isArray(grant?.allowAddresses) && grant.allowAddresses.length > 0 && grant.allowAddresses.length < 3) {
+    const names = { ipv4: "IPv4", ipv6: "IPv6", domain: "Domain" };
+    badges.push(grant.allowAddresses.map((k) => names[k] || k).join(" · "));
+  }
   if (grant?.allowRelay === false) badges.push("Direct only");
   if (grant?.maxConcurrent > 0) badges.push(`Max ${grant.maxConcurrent}`);
 
@@ -185,10 +198,7 @@ function deriveState(base) {
   const poolOpts = {
     prefix: base.form.prefix,
     entries: parsedPreferred.entries,
-    enable0Rtt: base.form.enable0Rtt,
-    useIpv4: base.form.useIpv4,
-    useIpv6: base.form.useIpv6,
-    useDomain: base.form.useDomain
+    enable0Rtt: true
   };
 
   const compiledTemplate = compileFeedTemplate(base.server, poolOpts);
@@ -215,6 +225,7 @@ function deriveState(base) {
     inspectorProtoA = Boolean(selectedGrant.hasProtocolA && selectedGrant.uuid);
     inspectorProtoB = Boolean(selectedGrant.hasProtocolB && selectedGrant.token);
     const allowed = Array.isArray(selectedGrant.allowTransports) ? selectedGrant.allowTransports : null;
+    const allowedAddr = Array.isArray(selectedGrant.allowAddresses) ? selectedGrant.allowAddresses : null;
     inspectorXhttp = !allowed || allowed.includes("post");
     inspectorWs = !allowed || allowed.includes("ws");
     compiled = compileNodes(base.server, {
@@ -224,7 +235,10 @@ function deriveState(base) {
       uuid: selectedGrant.uuid || "",
       token: selectedGrant.token || "",
       useXhttp: inspectorXhttp,
-      useWs: inspectorWs
+      useWs: inspectorWs,
+      useIpv4: !allowedAddr || allowedAddr.includes("ipv4"),
+      useIpv6: !allowedAddr || allowedAddr.includes("ipv6"),
+      useDomain: !allowedAddr || allowedAddr.includes("domain")
     });
   } else {
     inspectorProtoA = serverHasA;
@@ -234,7 +248,10 @@ function deriveState(base) {
       useProtocolA: inspectorProtoA,
       useProtocolB: inspectorProtoB,
       useXhttp: true,
-      useWs: true
+      useWs: true,
+      useIpv4: true,
+      useIpv6: true,
+      useDomain: true
     });
   }
 
@@ -259,7 +276,6 @@ function deriveState(base) {
     ? compiled.plainText
     : visibleNodes.map((n) => n.uri).join("\n");
 
-  const hasAddressSelection = base.form.useIpv4 || base.form.useIpv6 || base.form.useDomain;
   const dirty = !formsEqual(base.form, base.savedForm);
 
   const configBytes = TEXT_ENCODER.encode(JSON.stringify(buildSaveConfig(base.form), null, 2)).length;
@@ -278,7 +294,6 @@ function deriveState(base) {
     !base.saving &&
     base.server.hasKv !== false &&
     parsedPreferred.errors.length === 0 &&
-    hasAddressSelection &&
     compiledTemplate.length > 0 &&
     !payloadTooLarge;
   const usageSummary = summarizeUsage(base.usage.data, base.usage.updatedAt ?? 0);
@@ -303,7 +318,6 @@ function deriveState(base) {
     visibleNodes,
     visiblePlainText,
     dirty,
-    hasAddressSelection,
     hasAnyProtocol,
     payloadLimits,
     payloadTooLarge,
@@ -417,15 +431,10 @@ export function reduceState(state, command) {
       });
 
       const rawCfg = command.config;
-      const boolOrTrue = (key) => (typeof rawCfg[key] === "boolean" ? rawCfg[key] : true);
       const loadedForm = rawCfg
         ? Object.freeze({
             prefix: typeof rawCfg.nodePrefix === "string" ? rawCfg.nodePrefix : "",
-            preferredText: Array.isArray(rawCfg.preferredIps) ? rawCfg.preferredIps.join("\n") : "",
-            enable0Rtt: boolOrTrue("enable0Rtt"),
-            useIpv4: boolOrTrue("useIpv4"),
-            useIpv6: boolOrTrue("useIpv6"),
-            useDomain: boolOrTrue("useDomain")
+            preferredText: Array.isArray(rawCfg.preferredIps) ? rawCfg.preferredIps.join("\n") : ""
           })
         : state.savedForm;
 

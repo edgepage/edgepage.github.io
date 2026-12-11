@@ -98,6 +98,7 @@ export function compileNodes(serverFacts, options) {
     const connectHost = formatEndpointHost(entry.host, entry.isIPv6);
     const port = entry.port || 443;
     const remark = entry.remark || "";
+    const addrKind = entry.kind || classifyHost(entry.host);
 
     if (includeA) {
       if (useXhttp) {
@@ -106,7 +107,9 @@ export function compileNodes(serverFacts, options) {
           `vless://${credA}@${connectHost}:${port}` +
           `?encryption=none&security=tls&sni=${encodedHost}&type=xhttp&mode=stream-one` +
           `&host=${encodedHost}&path=${encodedXhttpPath}#${encodeURIComponent(label)}`;
-        nodes.push(Object.freeze({ id: `A-xhttp-${idx}`, protocol: "A", transport: "xhttp", label, uri }));
+        nodes.push(
+          Object.freeze({ id: `A-xhttp-${idx}`, protocol: "A", transport: "xhttp", addrKind, label, uri })
+        );
       }
       if (useWs) {
         const label = makeNodeTag(prefix, remark, "VLESS", "WS", idx, entries.length);
@@ -114,7 +117,9 @@ export function compileNodes(serverFacts, options) {
           `vless://${credA}@${connectHost}:${port}` +
           `?encryption=none&security=tls&sni=${encodedHost}&type=ws` +
           `&host=${encodedHost}&path=${encodedWsPath}#${encodeURIComponent(label)}`;
-        nodes.push(Object.freeze({ id: `A-ws-${idx}`, protocol: "A", transport: "ws", label, uri }));
+        nodes.push(
+          Object.freeze({ id: `A-ws-${idx}`, protocol: "A", transport: "ws", addrKind, label, uri })
+        );
       }
     }
 
@@ -125,7 +130,9 @@ export function compileNodes(serverFacts, options) {
           `trojan://${credB}@${connectHost}:${port}` +
           `?security=tls&sni=${encodedHost}&type=xhttp&mode=stream-one` +
           `&host=${encodedHost}&path=${encodedXhttpPath}#${encodeURIComponent(label)}`;
-        nodes.push(Object.freeze({ id: `B-xhttp-${idx}`, protocol: "B", transport: "xhttp", label, uri }));
+        nodes.push(
+          Object.freeze({ id: `B-xhttp-${idx}`, protocol: "B", transport: "xhttp", addrKind, label, uri })
+        );
       }
       if (useWs) {
         const label = makeNodeTag(prefix, remark, "Trojan", "WS", idx, entries.length);
@@ -133,7 +140,9 @@ export function compileNodes(serverFacts, options) {
           `trojan://${credB}@${connectHost}:${port}` +
           `?security=tls&sni=${encodedHost}&type=ws` +
           `&host=${encodedHost}&path=${encodedWsPath}#${encodeURIComponent(label)}`;
-        nodes.push(Object.freeze({ id: `B-ws-${idx}`, protocol: "B", transport: "ws", label, uri }));
+        nodes.push(
+          Object.freeze({ id: `B-ws-${idx}`, protocol: "B", transport: "ws", addrKind, label, uri })
+        );
       }
     }
   }
@@ -147,6 +156,12 @@ export function compileNodes(serverFacts, options) {
   });
 }
 
+const TEMPLATE_ADDR_TAG = Object.freeze({
+  ipv4: "v4",
+  ipv6: "v6",
+  domain: "dom"
+});
+
 export function compileFeedTemplate(serverFacts, options) {
   const result = compileNodes(serverFacts, {
     ...options,
@@ -154,10 +169,17 @@ export function compileFeedTemplate(serverFacts, options) {
     useProtocolB: true,
     useXhttp: true,
     useWs: true,
+    useIpv4: true,
+    useIpv6: true,
+    useDomain: true,
+    enable0Rtt: true,
     placeholderMode: true
   });
   return result.nodes
-    .map((n) => `${n.protocol}:${n.transport === "xhttp" ? "post" : "ws"}|${n.uri}`)
+    .map(
+      (n) =>
+        `${n.protocol}:${n.transport === "xhttp" ? "post" : "ws"}:${TEMPLATE_ADDR_TAG[n.addrKind]}|${n.uri}`
+    )
     .join("\n");
 }
 

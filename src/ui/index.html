@@ -194,29 +194,12 @@
 
                 <div class="field">
                   <label for="cfg-preferred">Custom Endpoints</label>
-                  <textarea id="cfg-preferred" rows="4" spellcheck="false"
+                  <textarea id="cfg-preferred" rows="6" spellcheck="false"
                     placeholder="104.16.1.1#HK&#10;[2606:4700::1]:8443#V6"></textarea>
                   <p class="field-hint">
                     One per line: <code>host[:port]#label</code> or <code>[IPv6]:port#label</code>. Leave blank to use the Worker host.
                   </p>
                   <ul id="preferred-errors" class="error-list hidden" role="alert"></ul>
-                </div>
-
-                <div class="field">
-                  <span class="label">Address</span>
-                  <div class="checks">
-                    <label class="check"><input type="checkbox" id="chk-ipv4"> IPv4</label>
-                    <label class="check"><input type="checkbox" id="chk-ipv6"> IPv6</label>
-                    <label class="check"><input type="checkbox" id="chk-domain"> Domain</label>
-                  </div>
-                  <p id="address-error" class="field-error hidden"></p>
-                </div>
-
-                <div class="field">
-                  <span class="label">WebSocket Option</span>
-                  <div class="checks">
-                    <label class="check"><input type="checkbox" id="chk-0rtt"> 0-RTT Early Data (<code>?ed=2048</code>)</label>
-                  </div>
                 </div>
 
                 <div id="payload-error" class="banner banner-danger hidden" role="alert"></div>
@@ -350,7 +333,7 @@
         <div class="field">
           <span class="label">Sample Pool (Zero-Probe)</span>
           <p class="field-hint">
-            Generates a diverse pool across high-yield Cloudflare segments matching your Address toggles, plus Worker host fallback.
+            Generates a diverse pool across high-yield Cloudflare IPv4/IPv6 segments plus Worker host fallback.
           </p>
           <button type="button" class="btn btn-secondary" id="ep-generate-btn">Generate Sample Pool</button>
         </div>
@@ -373,7 +356,7 @@
             <input type="text" id="pass-label" maxlength="64" placeholder="e.g. Guest Phone">
           </div>
 
-          <div class="form-grid">
+          <div id="pass-validity-row" class="form-grid is-single">
             <div class="field">
               <label for="pass-duration">Validity</label>
               <select id="pass-duration">
@@ -396,6 +379,15 @@
             <div class="checks">
               <label class="check"><input type="checkbox" id="pass-proto-a"> VLESS</label>
               <label class="check"><input type="checkbox" id="pass-proto-b"> Trojan</label>
+            </div>
+          </div>
+
+          <div class="field">
+            <span class="label">Address Types</span>
+            <div class="checks">
+              <label class="check"><input type="checkbox" id="pass-addr-ipv4"> IPv4</label>
+              <label class="check"><input type="checkbox" id="pass-addr-ipv6"> IPv6</label>
+              <label class="check"><input type="checkbox" id="pass-addr-domain"> Domain</label>
             </div>
           </div>
 

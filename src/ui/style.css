@@ -576,6 +576,10 @@ textarea {
   gap: 10px;
 }
 
+.form-grid.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .form-grid select {
   width: 100%;
 }

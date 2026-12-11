@@ -50,11 +50,6 @@ const dom = {
   cfgPrefix: document.getElementById("cfg-prefix"),
   cfgPreferred: document.getElementById("cfg-preferred"),
   preferredErrors: document.getElementById("preferred-errors"),
-  chk0Rtt: document.getElementById("chk-0rtt"),
-  chkIpv4: document.getElementById("chk-ipv4"),
-  chkIpv6: document.getElementById("chk-ipv6"),
-  chkDomain: document.getElementById("chk-domain"),
-  addressError: document.getElementById("address-error"),
   payloadError: document.getElementById("payload-error"),
   saveError: document.getElementById("save-error"),
   saveBtn: document.getElementById("save-btn"),
@@ -111,11 +106,15 @@ const dom = {
   passForm: document.getElementById("pass-form"),
   passModalError: document.getElementById("pass-modal-error"),
   passLabel: document.getElementById("pass-label"),
+  passValidityRow: document.getElementById("pass-validity-row"),
   passDuration: document.getElementById("pass-duration"),
   passCustomDaysField: document.getElementById("pass-custom-days-field"),
   passCustomDays: document.getElementById("pass-custom-days"),
   passProtoA: document.getElementById("pass-proto-a"),
   passProtoB: document.getElementById("pass-proto-b"),
+  passAddrIpv4: document.getElementById("pass-addr-ipv4"),
+  passAddrIpv6: document.getElementById("pass-addr-ipv6"),
+  passAddrDomain: document.getElementById("pass-addr-domain"),
   passTransport: document.getElementById("pass-transport"),
   passMaxConc: document.getElementById("pass-max-conc"),
   passAllowRelay: document.getElementById("pass-allow-relay"),
@@ -128,13 +127,6 @@ const dom = {
 const TEXT_FIELDS = [
   ["prefix", dom.cfgPrefix],
   ["preferredText", dom.cfgPreferred]
-];
-
-const TOGGLE_FIELDS = [
-  ["enable0Rtt", dom.chk0Rtt],
-  ["useIpv4", dom.chkIpv4],
-  ["useIpv6", dom.chkIpv6],
-  ["useDomain", dom.chkDomain]
 ];
 
 const FILTER_FIELDS = [
@@ -436,9 +428,6 @@ function renderForm(snapshot) {
   for (const [field, el] of TEXT_FIELDS) {
     syncInput(el, snapshot.form[field]);
   }
-  for (const [field, el] of TOGGLE_FIELDS) {
-    el.checked = snapshot.form[field];
-  }
 
   const lineErrors = snapshot.parsedPreferred.errors;
   setVisible(dom.preferredErrors, lineErrors.length > 0);
@@ -457,16 +446,6 @@ function renderForm(snapshot) {
   } else {
     dom.preferredErrors.replaceChildren();
   }
-
-  const addrError = !snapshot.hasAddressSelection
-    ? "Select at least one address type."
-    : snapshot.configLoaded &&
-        snapshot.parsedPreferred.errors.length === 0 &&
-        snapshot.compiledTemplate.length === 0
-      ? "No endpoints match the selected address types."
-      : "";
-  setVisible(dom.addressError, Boolean(addrError));
-  dom.addressError.textContent = addrError;
 
   const limits = snapshot.payloadLimits;
   dom.payloadMeter.textContent = `Template ${formatKiB(limits.templateBytes)} / ${formatKiB(limits.maxFeedBytes)}`;
@@ -731,11 +710,16 @@ function renderPassModal(snapshot) {
   if (dom.passDuration.value !== modal.durationPreset) {
     dom.passDuration.value = modal.durationPreset;
   }
-  setVisible(dom.passCustomDaysField, modal.durationPreset === "custom");
+  const showCustomDays = modal.durationPreset === "custom";
+  dom.passValidityRow.classList.toggle("is-single", !showCustomDays);
+  setVisible(dom.passCustomDaysField, showCustomDays);
   syncInput(dom.passCustomDays, modal.customDays);
 
   dom.passProtoA.checked = modal.useProtocolA;
   dom.passProtoB.checked = modal.useProtocolB;
+  dom.passAddrIpv4.checked = modal.useIpv4;
+  dom.passAddrIpv6.checked = modal.useIpv6;
+  dom.passAddrDomain.checked = modal.useDomain;
   if (dom.passTransport.value !== modal.transportMode) {
     dom.passTransport.value = modal.transportMode;
   }
@@ -992,13 +976,13 @@ dom.epGenerateBtn.addEventListener("click", () => {
   flushPendingTextInputs();
   const snap = store.getSnapshot();
   const generated = generateSampleEndpoints({
-    useIpv4: snap.form.useIpv4,
-    useIpv6: snap.form.useIpv6,
-    useDomain: snap.form.useDomain,
+    useIpv4: true,
+    useIpv6: true,
+    useDomain: true,
     fallbackHost: snap.server.host
   });
   if (generated.entries.length === 0) {
-    notify("Select at least one address type");
+    notify("No endpoints generated");
     return;
   }
   applyPreferredImport(
@@ -1009,13 +993,6 @@ dom.epGenerateBtn.addEventListener("click", () => {
     true
   );
 });
-
-for (const [field, el] of TOGGLE_FIELDS) {
-  el.addEventListener("change", (e) => {
-    flushPendingTextInputs();
-    store.dispatch({ type: "FORM_FIELD_CHANGED", field, value: e.target.checked });
-  });
-}
 
 for (const [field, el] of FILTER_FIELDS) {
   el.addEventListener("change", (e) => {
@@ -1126,6 +1103,9 @@ for (const [field, el, prop] of [
   ["customDays", dom.passCustomDays, "value"],
   ["useProtocolA", dom.passProtoA, "checked"],
   ["useProtocolB", dom.passProtoB, "checked"],
+  ["useIpv4", dom.passAddrIpv4, "checked"],
+  ["useIpv6", dom.passAddrIpv6, "checked"],
+  ["useDomain", dom.passAddrDomain, "checked"],
   ["transportMode", dom.passTransport, "value"],
   ["maxConcurrent", dom.passMaxConc, "value"],
   ["allowRelay", dom.passAllowRelay, "checked"],
