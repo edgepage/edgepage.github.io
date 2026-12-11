@@ -196,8 +196,11 @@
                   <textarea id="cfg-preferred" rows="4" spellcheck="false"
                     placeholder="104.16.1.1#HK&#10;[2606:4700::1]:8443#V6"></textarea>
                   <p class="field-hint">
-                    One per line: <code>host[:port]#label</code> or <code>[IPv6]:port#label</code>. Leave blank to use the Worker host.
+                    One per line: <code>host[:port]#label</code> or <code>[IPv6]:port#label</code>.
+                    Paste, drop, or <label for="cfg-preferred-file" class="hint-link">import a .csv/.txt file</label>.
+                    Leave blank to use the Worker host.
                   </p>
+                  <input type="file" id="cfg-preferred-file" class="hidden" accept=".csv,.txt,text/csv,text/plain">
                   <ul id="preferred-errors" class="error-list hidden" role="alert"></ul>
                 </div>
 

@@ -149,3 +149,147 @@ export function parsePreferredLines(rawText) {
     errors: Object.freeze(errors)
   });
 }
+
+const PLACEHOLDER_LABEL_RE = /^(?:n\/a|na|-|--|null|none|unknown)$/i;
+const METRIC_CELL_RE = /^\d+(?:\.\d+)?\s*(?:%|ms|s|kb\/s|mb\/s|gb\/s|b\/s)?$/i;
+
+function splitDelimitedRow(line, delimiter) {
+  const cells = [];
+  let cur = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === delimiter && !inQuotes) {
+      cells.push(cur.trim());
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+
+function isCsvEndpointCandidate(parsed) {
+  return (
+    parsed.ok &&
+    (parsed.isIPv6 || isValidIPv4(parsed.host) || (parsed.host.includes(".") && /[a-zA-Z]/.test(parsed.host)))
+  );
+}
+
+function extractCsvLabel(cells, afterIndex) {
+  for (let i = cells.length - 1; i > afterIndex; i--) {
+    const label = cells[i].replace(/#/g, "").trim();
+    if (!label || PLACEHOLDER_LABEL_RE.test(label) || METRIC_CELL_RE.test(label)) {
+      continue;
+    }
+    return label;
+  }
+  return "";
+}
+
+export function importPreferredText(rawText) {
+  const text = (typeof rawText === "string" ? rawText : "").replace(/^\uFEFF/, "");
+  const lines = text.split(/\r?\n/);
+  const deduped = [];
+  const seenEndpoints = new Set();
+  let skippedRows = 0;
+  let isCsv = false;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (line.startsWith("#")) {
+      skippedRows++;
+      continue;
+    }
+
+    const hashIdx = line.indexOf("#");
+    const addrPart = (hashIdx === -1 ? line : line.slice(0, hashIdx)).trim();
+    const explicitRemark = hashIdx === -1 ? "" : line.slice(hashIdx + 1).trim();
+
+    let item = null;
+    const direct = addrPart ? parseEndpointSpec(addrPart) : { ok: false };
+    if (direct.ok) {
+      item = { ...direct, remark: explicitRemark };
+    } else {
+      const delimiter = line.includes(",") ? "," : line.includes("\t") ? "\t" : line.includes(";") ? ";" : null;
+      if (!delimiter) {
+        skippedRows++;
+        continue;
+      }
+      isCsv = true;
+      const cells = splitDelimitedRow(line, delimiter);
+      let epIdx = -1;
+      let ep = null;
+      for (let i = 0; i < cells.length; i++) {
+        if (!cells[i]) continue;
+        const parsed = parseEndpointSpec(cells[i]);
+        if (isCsvEndpointCandidate(parsed)) {
+          epIdx = i;
+          ep = parsed;
+          break;
+        }
+      }
+      if (!ep) {
+        skippedRows++;
+        continue;
+      }
+      item = { ...ep, remark: extractCsvLabel(cells, epIdx) };
+    }
+
+    const dedupKey = `${item.host.toLowerCase()}:${item.port}`;
+    if (seenEndpoints.has(dedupKey)) continue;
+    seenEndpoints.add(dedupKey);
+    deduped.push(item);
+  }
+
+  const remarkCounts = new Map();
+  for (const item of deduped) {
+    if (item.remark) {
+      remarkCounts.set(item.remark, (remarkCounts.get(item.remark) || 0) + 1);
+    }
+  }
+
+  const remarkSeen = new Map();
+  const formattedLines = [];
+  const entries = [];
+
+  for (let i = 0; i < deduped.length; i++) {
+    const item = deduped[i];
+    const baseHost = formatEndpointHost(item.host, item.isIPv6);
+    const addr = item.port === 443 ? baseHost : `${baseHost}:${item.port}`;
+    let remark = item.remark;
+    if (remark && remarkCounts.get(remark) > 1) {
+      const seq = (remarkSeen.get(remark) || 0) + 1;
+      remarkSeen.set(remark, seq);
+      remark = `${remark}-${seq}`;
+    }
+
+    formattedLines.push(remark ? `${addr}#${remark}` : addr);
+    entries.push(
+      Object.freeze({
+        line: i + 1,
+        host: item.host,
+        port: item.port,
+        isIPv6: item.isIPv6,
+        kind: item.isIPv6 ? "ipv6" : isValidIPv4(item.host) ? "ipv4" : "domain",
+        remark
+      })
+    );
+  }
+
+  return Object.freeze({
+    text: formattedLines.join("\n"),
+    entries: Object.freeze(entries),
+    skippedRows,
+    isCsv
+  });
+}

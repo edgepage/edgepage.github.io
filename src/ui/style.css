@@ -162,16 +162,25 @@ body {
   min-width: 0;
 }
 
-.tray-head {
+.tray-head,
+.tray-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 10px;
+  color: var(--muted);
+}
+
+.tray-head {
   padding: 5px 10px 8px;
   font-size: 13px;
   font-weight: 500;
-  color: var(--muted);
+}
+
+.tray-foot {
+  padding: 8px 10px 5px;
+  font-size: 12px;
 }
 
 .tray-head > .row:first-child {
@@ -427,6 +436,19 @@ label,
 .field-hint code {
   font-family: var(--font-mono);
   font-size: 11.5px;
+}
+
+.field-hint .hint-link {
+  font-size: inherit;
+  font-weight: inherit;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+textarea.is-dragover {
+  border-color: var(--accent);
+  background: var(--info-bg);
 }
 
 input,

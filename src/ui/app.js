@@ -1,7 +1,9 @@
+import { importPreferredText } from "../core/address.js";
 import { renderQrSvg } from "../core/qr.js";
 import { buildSaveConfig, createInitialState, createStore } from "../core/state.js";
 
 const INPUT_DEBOUNCE_MS = 120;
+const MAX_IMPORT_FILE_BYTES = 1024 * 1024;
 
 const pathname = window.location.pathname.replace(/\/+$/, "") || "";
 const apiBase = pathname.endsWith("/admin") ? `${pathname}/api` : "/admin/api";
@@ -40,6 +42,7 @@ const dom = {
   distributionForm: document.getElementById("distribution-form"),
   cfgPrefix: document.getElementById("cfg-prefix"),
   cfgPreferred: document.getElementById("cfg-preferred"),
+  cfgPreferredFile: document.getElementById("cfg-preferred-file"),
   preferredErrors: document.getElementById("preferred-errors"),
   chkProtoA: document.getElementById("chk-proto-a"),
   chkProtoB: document.getElementById("chk-proto-b"),
@@ -255,6 +258,42 @@ function scheduleTextInputFlush() {
     inputTimer = null;
     flushPendingTextInputs();
   }, INPUT_DEBOUNCE_MS);
+}
+
+function applyPreferredText(nextText) {
+  if (inputTimer !== null) {
+    clearTimeout(inputTimer);
+    inputTimer = null;
+  }
+  if (dom.cfgPreferred.value !== nextText) {
+    dom.cfgPreferred.value = nextText;
+  }
+  store.dispatch({ type: "FORM_FIELD_CHANGED", field: "preferredText", value: nextText });
+}
+
+async function importPreferredFile(file) {
+  if (file.size > MAX_IMPORT_FILE_BYTES) {
+    notify("File too large (max 1 MiB)");
+    return;
+  }
+  let raw;
+  try {
+    raw = await file.text();
+  } catch {
+    notify("Failed to read file");
+    return;
+  }
+  if (raw.includes("\0")) {
+    notify("Unsupported binary file");
+    return;
+  }
+  const imported = importPreferredText(raw);
+  if (imported.entries.length === 0) {
+    notify("No valid endpoints found in file");
+    return;
+  }
+  applyPreferredText(imported.text);
+  notify(`Imported ${imported.entries.length} ${imported.entries.length === 1 ? "endpoint" : "endpoints"}`);
 }
 
 function renderRuntime(snapshot) {
@@ -598,6 +637,61 @@ for (const [, el] of TEXT_FIELDS) {
   el.addEventListener("input", scheduleTextInputFlush);
   el.addEventListener("blur", flushPendingTextInputs);
 }
+
+dom.cfgPreferred.addEventListener("paste", (e) => {
+  const file = e.clipboardData?.files?.[0];
+  if (file) {
+    e.preventDefault();
+    void importPreferredFile(file);
+    return;
+  }
+  const pasted = e.clipboardData?.getData("text/plain") || "";
+  if (!pasted) return;
+  const imported = importPreferredText(pasted);
+  if (!imported.isCsv || imported.entries.length === 0) return;
+
+  e.preventDefault();
+  const el = dom.cfgPreferred;
+  const start = el.selectionStart ?? el.value.length;
+  const end = el.selectionEnd ?? el.value.length;
+  const before = el.value.slice(0, start);
+  const after = el.value.slice(end);
+  const prefix = before && !before.endsWith("\n") ? "\n" : "";
+  const suffix = after && !after.startsWith("\n") ? "\n" : "";
+  applyPreferredText(`${before}${prefix}${imported.text}${suffix}${after}`);
+  notify(`Imported ${imported.entries.length} ${imported.entries.length === 1 ? "endpoint" : "endpoints"}`);
+});
+
+dom.cfgPreferred.addEventListener("dragenter", (e) => {
+  if (!e.dataTransfer?.types?.includes("Files")) return;
+  e.preventDefault();
+  dom.cfgPreferred.classList.add("is-dragover");
+});
+
+dom.cfgPreferred.addEventListener("dragover", (e) => {
+  if (!e.dataTransfer?.types?.includes("Files")) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = "copy";
+  dom.cfgPreferred.classList.add("is-dragover");
+});
+
+dom.cfgPreferred.addEventListener("dragleave", () => {
+  dom.cfgPreferred.classList.remove("is-dragover");
+});
+
+dom.cfgPreferred.addEventListener("drop", (e) => {
+  dom.cfgPreferred.classList.remove("is-dragover");
+  const file = e.dataTransfer?.files?.[0];
+  if (!file) return;
+  e.preventDefault();
+  void importPreferredFile(file);
+});
+
+dom.cfgPreferredFile.addEventListener("change", (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (file) void importPreferredFile(file);
+});
 
 for (const [field, el] of TOGGLE_FIELDS) {
   el.addEventListener("change", (e) => {

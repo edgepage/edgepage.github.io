@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyHost, parsePreferredLines, parseEndpointSpec } from "../src/core/address.js";
+import { classifyHost, importPreferredText, parsePreferredLines, parseEndpointSpec } from "../src/core/address.js";
 import { compileNodes, filterNodes, buildFeedUrl, resolveEffectiveWsPath } from "../src/core/compiler.js";
 import { encodeQrMatrix, renderQrSvg } from "../src/core/qr.js";
 import {
@@ -64,6 +64,69 @@ test("parsePreferredLines extracts remarks and tracks line-level errors", () => 
   assert.equal(parsed.errors.length, 2);
   assert.equal(parsed.errors[0].line, 4);
   assert.equal(parsed.errors[1].line, 5);
+});
+
+test("importPreferredText extracts CloudflareST CSV endpoints, numbers duplicate colos, skips headers and N/A", () => {
+  const csv = [
+    "\uFEFFIP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区码",
+    "104.17.92.35,4,4,0.00,152.10,12.40,SJC",
+    "104.17.91.60,4,4,0.00,158.30,10.20,SJC",
+    "104.18.57.143,4,4,0.00,141.00,15.80,LAX",
+    "104.19.1.2,4,4,0.00,165.00,8.00,N/A",
+    "104.17.92.35,4,4,0.00,152.10,12.40,SJC",
+    "2606:4700:3035::ac43:c801,4,4,0.00,150.00,10.00,AMS"
+  ].join("\r\n");
+
+  const imported = importPreferredText(csv);
+  assert.equal(imported.isCsv, true);
+  assert.equal(imported.skippedRows, 1);
+  assert.equal(imported.entries.length, 5);
+  assert.equal(
+    imported.text,
+    [
+      "104.17.92.35#SJC-1",
+      "104.17.91.60#SJC-2",
+      "104.18.57.143#LAX",
+      "104.19.1.2",
+      "[2606:4700:3035::ac43:c801]#AMS"
+    ].join("\n")
+  );
+  assert.equal(parsePreferredLines(imported.text).errors.length, 0);
+});
+
+test("importPreferredText ignores numeric-only CSV columns and handles quoted, semicolon, and plain text lists", () => {
+  const noColoCsv = [
+    "IP Address,Sent,Received,Packet Loss,Average Latency,Download Speed (MB/s)",
+    "104.17.92.35,4,4,0.00,1.05,0.00",
+    "\"104.17.91.60\",4,4,0.00,1.25,0.00"
+  ].join("\n");
+  const resNoColo = importPreferredText(noColoCsv);
+  assert.equal(resNoColo.isCsv, true);
+  assert.equal(resNoColo.text, "104.17.92.35\n104.17.91.60");
+
+  const semiCsv = [
+    "No;IP;Latency;Colo",
+    "1;104.16.1.1:8443;120ms;HKG",
+    "2;[2606:4700::1]:2096;130ms;-"
+  ].join("\n");
+  const resSemi = importPreferredText(semiCsv);
+  assert.equal(resSemi.isCsv, true);
+  assert.equal(resSemi.text, "104.16.1.1:8443#HKG\n[2606:4700::1]:2096");
+
+  const plainTxt = [
+    "# comment line",
+    "104.16.1.1#HK",
+    "104.16.1.2#HK",
+    "invalid line"
+  ].join("\n");
+  const resTxt = importPreferredText(plainTxt);
+  assert.equal(resTxt.isCsv, false);
+  assert.equal(resTxt.skippedRows, 2);
+  assert.equal(resTxt.text, "104.16.1.1#HK-1\n104.16.1.2#HK-2");
+
+  const emptyRes = importPreferredText("IP Address,Sent,Received\nnot-an-ip,1,2");
+  assert.equal(emptyRes.entries.length, 0);
+  assert.equal(emptyRes.text, "");
 });
 
 test("compileNodes formats IPv6 brackets, custom ports, UTF-8 remarks, and encoded Trojan tokens", () => {
