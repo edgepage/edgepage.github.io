@@ -219,10 +219,13 @@ function deriveState(base) {
   const serverHasA = Boolean(base.server.hasProtocolA && base.server.uuid);
   const serverHasB = Boolean(base.server.hasProtocolB && base.server.token);
   const hasAnyProtocol = serverHasA || serverHasB;
+  const passPreviewOnly = !hasAnyProtocol && base.server.hasKv !== false;
+  const previewHasA = serverHasA || passPreviewOnly;
 
   const compiled = compileNodes(base.server, {
     ...poolOpts,
-    useProtocolA: serverHasA,
+    uuid: serverHasA ? undefined : passPreviewOnly ? "PASS_UUID" : undefined,
+    useProtocolA: previewHasA,
     useProtocolB: serverHasB,
     useXhttp: true,
     useWs: true,
@@ -232,7 +235,7 @@ function deriveState(base) {
   });
 
   const protoFilter =
-    (base.filters.protocol === "A" && !serverHasA) ||
+    (base.filters.protocol === "A" && !previewHasA) ||
     (base.filters.protocol === "B" && !serverHasB)
       ? "all"
       : base.filters.protocol;
@@ -279,6 +282,7 @@ function deriveState(base) {
     visiblePlainText,
     dirty,
     hasAnyProtocol,
+    passPreviewOnly,
     payloadLimits,
     payloadTooLarge,
     canSave,
@@ -297,7 +301,6 @@ export function createInitialState({ isStandalonePages = false, origin = "" } = 
       wsPath: null,
       uuid: "",
       token: "",
-      feedToken: "",
       hasProtocolA: false,
       hasProtocolB: false,
       hasKv: true,
@@ -377,7 +380,6 @@ export function reduceState(state, command) {
         wsPath: command.server?.wsPath ?? null,
         uuid: command.server?.uuid || "",
         token: command.server?.token || "",
-        feedToken: command.server?.feedToken || "",
         hasProtocolA: Boolean(command.server?.hasProtocolA),
         hasProtocolB: Boolean(command.server?.hasProtocolB),
         hasKv: command.server?.hasKv !== false,

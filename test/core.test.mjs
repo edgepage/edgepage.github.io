@@ -294,7 +294,6 @@ test("store state transitions are pure, immutable, and derive dirty/canSave flag
       wsPath: "/edge",
       uuid: "11111111-2222-4333-8444-555555555555",
       token: "",
-      feedToken: "feed-tk",
       hasProtocolA: true,
       hasProtocolB: false,
       configOk: true,
@@ -579,4 +578,30 @@ test("buildGrantUpsertPayload, summarizeGrant, and pass modal state transitions 
   const disabledSummary = summarizeGrant({ ...existingGrant, enabled: false }, nowMs);
   assert.equal(disabledSummary.statusTier, "warn");
   assert.equal(disabledSummary.statusLabel, "Disabled");
+});
+
+test("state renders sample PASS_UUID Pool Preview when KV is bound without env UUID/TOKEN", () => {
+  const store = createStore(createInitialState({ origin: "https://edge.example.com" }));
+  store.dispatch({
+    type: "CONFIG_LOADED",
+    server: {
+      host: "edge.example.com",
+      wsPath: "/relay",
+      hasKv: true,
+      configOk: true,
+      hasProtocolA: false,
+      hasProtocolB: false,
+      uuid: "",
+      token: "",
+      relays: []
+    },
+    config: { nodePrefix: "ER", preferredIps: ["1.1.1.1#HK"] }
+  });
+  const snap = store.getSnapshot();
+  assert.equal(snap.hasAnyProtocol, false);
+  assert.equal(snap.passPreviewOnly, true);
+  assert.equal(snap.canSave, true);
+  assert.ok(snap.visibleNodes.length > 0);
+  assert.ok(snap.visiblePlainText.includes("vless://PASS_UUID@1.1.1.1:443"));
+  assert.ok(snap.compiledTemplate.includes("vless://__CRED_A__@1.1.1.1:443"));
 });

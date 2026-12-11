@@ -56,6 +56,7 @@ const dom = {
   saveBtn: document.getElementById("save-btn"),
   filterProtocol: document.getElementById("filter-protocol"),
   filterTransport: document.getElementById("filter-transport"),
+  poolPreviewBadge: document.getElementById("pool-preview-badge"),
   nodesMeta: document.getElementById("nodes-meta"),
   copyVisibleBtn: document.getElementById("copy-visible-btn"),
   visibleCount: document.getElementById("visible-count"),
@@ -350,8 +351,8 @@ function renderRuntime(snapshot) {
       'KV is not bound: bind a KV namespace named "KV" in Worker Settings -> Bindings to save configuration and serve /feed.'
     );
   }
-  if (snapshot.configLoaded && !snapshot.hasAnyProtocol) {
-    alerts.push("Missing server credentials: configure UUID or TOKEN in Worker settings.");
+  if (snapshot.configLoaded && !snapshot.hasAnyProtocol && !snapshot.server.hasKv) {
+    alerts.push("Missing server credentials: configure UUID or TOKEN, or bind KV for Access Passes.");
   }
   const alertMsg = alerts.join(" ");
   setVisible(dom.serverAlert, Boolean(alertMsg));
@@ -360,10 +361,18 @@ function renderRuntime(snapshot) {
   dom.factHost.textContent = snapshot.server.host || "-";
   dom.factWsPath.textContent = snapshot.server.wsPath || "Any (default /relay)";
 
-  dom.factProtoA.textContent = snapshot.server.hasProtocolA ? "Enabled" : "Off";
+  dom.factProtoA.textContent = snapshot.server.hasProtocolA
+    ? "Enabled"
+    : snapshot.server.hasKv
+      ? "Via Passes"
+      : "Off";
   dom.factProtoA.className = snapshot.server.hasProtocolA ? "status-chip is-ok" : "status-chip";
 
-  dom.factProtoB.textContent = snapshot.server.hasProtocolB ? "Enabled" : "Off";
+  dom.factProtoB.textContent = snapshot.server.hasProtocolB
+    ? "Enabled"
+    : snapshot.server.hasKv
+      ? "Via Passes"
+      : "Off";
   dom.factProtoB.className = snapshot.server.hasProtocolB ? "status-chip is-ok" : "status-chip";
 
   const relayCount = snapshot.server.relays.length;
@@ -460,9 +469,12 @@ function renderForm(snapshot) {
 }
 
 function renderDistribution(snapshot) {
-  const serverHasA = Boolean(snapshot.server.hasProtocolA && snapshot.server.uuid);
+  const serverHasA = Boolean(
+    (snapshot.server.hasProtocolA && snapshot.server.uuid) || snapshot.passPreviewOnly
+  );
   const serverHasB = Boolean(snapshot.server.hasProtocolB && snapshot.server.token);
   const activeMap = { A: serverHasA, B: serverHasB };
+  dom.poolPreviewBadge.textContent = snapshot.passPreviewOnly ? "Sample (Pass)" : "Root (Env)";
   for (const opt of dom.filterProtocol.options) {
     if (opt.value === "all") continue;
     const active = Boolean(activeMap[opt.value]);
