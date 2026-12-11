@@ -180,9 +180,9 @@
             </div>
           </section>
 
-          <section class="tray" aria-label="Configuration">
+          <section class="tray" aria-label="Endpoint Pool">
             <div class="tray-head">
-              <span>Configuration</span>
+              <span>Endpoint Pool</span>
               <button type="button" class="btn btn-secondary btn-xs" id="endpoints-tool-btn">Import / Generate</button>
             </div>
             <div class="tray-body pad">
@@ -203,25 +203,6 @@
                 </div>
 
                 <div class="field">
-                  <span class="label">Protocol</span>
-                  <div class="checks">
-                    <label class="check"><input type="checkbox" id="chk-proto-a"> VLESS</label>
-                    <label class="check"><input type="checkbox" id="chk-proto-b"> Trojan</label>
-                  </div>
-                  <p id="protocol-error" class="field-error hidden">Select at least one protocol.</p>
-                </div>
-
-                <div class="field">
-                  <span class="label">Transport</span>
-                  <div class="checks">
-                    <label class="check"><input type="checkbox" id="chk-xhttp"> XHTTP</label>
-                    <label class="check"><input type="checkbox" id="chk-ws"> WebSocket</label>
-                    <label class="check"><input type="checkbox" id="chk-0rtt"> 0-RTT Early Data</label>
-                  </div>
-                  <p id="transport-error" class="field-error hidden">Select at least one transport.</p>
-                </div>
-
-                <div class="field">
                   <span class="label">Address</span>
                   <div class="checks">
                     <label class="check"><input type="checkbox" id="chk-ipv4"> IPv4</label>
@@ -231,19 +212,32 @@
                   <p id="address-error" class="field-error hidden"></p>
                 </div>
 
+                <div class="field">
+                  <span class="label">WebSocket Option</span>
+                  <div class="checks">
+                    <label class="check"><input type="checkbox" id="chk-0rtt"> 0-RTT Early Data (<code>?ed=2048</code>)</label>
+                  </div>
+                </div>
+
                 <div id="payload-error" class="banner banner-danger hidden" role="alert"></div>
                 <div id="save-error" class="banner banner-danger hidden" role="alert"></div>
 
-                <button type="submit" class="btn btn-primary" id="save-btn">Save Changes</button>
+                <button type="submit" class="btn btn-primary" id="save-btn">Save Pool</button>
               </form>
             </div>
           </section>
         </div>
 
-        <section class="tray output-tray" aria-label="Distribution">
+        <section class="tray output-tray" aria-label="Pass Inspector">
           <div class="tray-head">
-            <span>Distribution</span>
-            <span id="nodes-meta" class="muted"></span>
+            <div class="row">
+              <span>Pass Inspector</span>
+              <span id="inspector-badge" class="badge">Root (Env)</span>
+            </div>
+            <div class="row">
+              <select id="inspector-pass-select" class="hidden" aria-label="Select pass to inspect"></select>
+              <span id="nodes-meta" class="muted"></span>
+            </div>
           </div>
           <div class="tray-body pad stack output-body">
             <div class="field">
@@ -299,7 +293,7 @@
             <ul id="passes-list" class="kv-list"></ul>
           </div>
           <div id="passes-foot" class="tray-foot hidden">
-            <span>Click <strong>Save Changes</strong> in Configuration at least once to publish the shared <code>/feed</code> template for passes.</span>
+            <span>Click <strong>Save Pool</strong> in Endpoint Pool at least once to publish the shared <code>/feed</code> template for passes.</span>
           </div>
         </section>
       </div>

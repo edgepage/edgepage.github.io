@@ -80,12 +80,16 @@ export function compileNodes(serverFacts, options) {
 
   const includeA = options?.placeholderMode
     ? useProtocolA
-    : Boolean(useProtocolA && serverFacts.hasProtocolA && serverFacts.uuid);
+    : Boolean(useProtocolA && (options?.uuid || (serverFacts.hasProtocolA && serverFacts.uuid)));
   const includeB = options?.placeholderMode
     ? useProtocolB
-    : Boolean(useProtocolB && serverFacts.hasProtocolB && serverFacts.token);
-  const credA = options?.placeholderMode ? "__CRED_A__" : encodeURIComponent(serverFacts.uuid || "");
-  const credB = options?.placeholderMode ? "__CRED_B__" : encodeURIComponent(serverFacts.token || "");
+    : Boolean(useProtocolB && (options?.token || (serverFacts.hasProtocolB && serverFacts.token)));
+  const credA = options?.placeholderMode
+    ? "__CRED_A__"
+    : encodeURIComponent(options?.uuid || serverFacts.uuid || "");
+  const credB = options?.placeholderMode
+    ? "__CRED_B__"
+    : encodeURIComponent(options?.token || serverFacts.token || "");
 
   const nodes = [];
 
@@ -144,7 +148,17 @@ export function compileNodes(serverFacts, options) {
 }
 
 export function compileFeedTemplate(serverFacts, options) {
-  return compileNodes(serverFacts, { ...options, placeholderMode: true }).plainText;
+  const result = compileNodes(serverFacts, {
+    ...options,
+    useProtocolA: true,
+    useProtocolB: true,
+    useXhttp: true,
+    useWs: true,
+    placeholderMode: true
+  });
+  return result.nodes
+    .map((n) => `${n.protocol}:${n.transport === "xhttp" ? "post" : "ws"}|${n.uri}`)
+    .join("\n");
 }
 
 export function filterNodes(nodes, filters) {

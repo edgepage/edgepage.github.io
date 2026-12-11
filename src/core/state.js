@@ -17,10 +17,6 @@ const TEXT_ENCODER = new TextEncoder();
 const DEFAULT_FORM = Object.freeze({
   prefix: "",
   preferredText: "",
-  useProtocolA: true,
-  useProtocolB: true,
-  useXhttp: true,
-  useWs: true,
   enable0Rtt: true,
   useIpv4: true,
   useIpv6: true,
@@ -40,10 +36,6 @@ export function buildSaveConfig(form) {
       .split(/\r?\n/)
       .map((s) => s.trim())
       .filter(Boolean),
-    useProtocolA: form.useProtocolA,
-    useProtocolB: form.useProtocolB,
-    useXhttp: form.useXhttp,
-    useWs: form.useWs,
     enable0Rtt: form.enable0Rtt,
     useIpv4: form.useIpv4,
     useIpv6: form.useIpv6,
@@ -179,44 +171,81 @@ export function summarizeGrant(grant, nowMs) {
   });
 }
 
+function resolveSelectedGrant(grants, selectedGrantId) {
+  if (!grants.length) return null;
+  if (selectedGrantId) {
+    const match = grants.find((g) => g.id === selectedGrantId);
+    if (match) return match;
+  }
+  return grants[0];
+}
+
 function deriveState(base) {
   const parsedPreferred = parsePreferredLines(base.form.preferredText);
-  const compileOpts = {
+  const poolOpts = {
     prefix: base.form.prefix,
     entries: parsedPreferred.entries,
-    useProtocolA: base.form.useProtocolA,
-    useProtocolB: base.form.useProtocolB,
-    useXhttp: base.form.useXhttp,
-    useWs: base.form.useWs,
     enable0Rtt: base.form.enable0Rtt,
     useIpv4: base.form.useIpv4,
     useIpv6: base.form.useIpv6,
     useDomain: base.form.useDomain
   };
-  const compiled = compileNodes(base.server, compileOpts);
-  const compiledTemplate = compileFeedTemplate(base.server, {
-    ...compileOpts,
-    useProtocolA: true,
-    useProtocolB: true
-  });
+
+  const compiledTemplate = compileFeedTemplate(base.server, poolOpts);
 
   const serverHasA = Boolean(base.server.hasProtocolA && base.server.uuid);
   const serverHasB = Boolean(base.server.hasProtocolB && base.server.token);
   const hasAnyProtocol = serverHasA || serverHasB;
-  const activeProtocolA = serverHasA && base.form.useProtocolA;
-  const activeProtocolB = serverHasB && base.form.useProtocolB;
-  const hasProtocolSelection = activeProtocolA || activeProtocolB;
-  const hasTransport = base.form.useXhttp || base.form.useWs;
-  const hasAddressSelection = base.form.useIpv4 || base.form.useIpv6 || base.form.useDomain;
+
+  const selectedGrant =
+    base.server.hasKv !== false ? resolveSelectedGrant(base.grants.items, base.selectedGrantId) : null;
+  const selectedGrantId = selectedGrant ? selectedGrant.id : null;
+
+  let inspectorProtoA = false;
+  let inspectorProtoB = false;
+  let inspectorXhttp = true;
+  let inspectorWs = true;
+  let inspectorLabel = "Root (Env)";
+  let inspectorFeedUrl = buildFeedUrl(base.origin, base.server.feedToken);
+  let compiled;
+
+  if (selectedGrant) {
+    inspectorLabel = selectedGrant.label || selectedGrant.id;
+    inspectorFeedUrl = buildFeedUrl(base.origin, selectedGrant.feedToken);
+    inspectorProtoA = Boolean(selectedGrant.hasProtocolA && selectedGrant.uuid);
+    inspectorProtoB = Boolean(selectedGrant.hasProtocolB && selectedGrant.token);
+    const allowed = Array.isArray(selectedGrant.allowTransports) ? selectedGrant.allowTransports : null;
+    inspectorXhttp = !allowed || allowed.includes("post");
+    inspectorWs = !allowed || allowed.includes("ws");
+    compiled = compileNodes(base.server, {
+      ...poolOpts,
+      useProtocolA: inspectorProtoA,
+      useProtocolB: inspectorProtoB,
+      uuid: selectedGrant.uuid || "",
+      token: selectedGrant.token || "",
+      useXhttp: inspectorXhttp,
+      useWs: inspectorWs
+    });
+  } else {
+    inspectorProtoA = serverHasA;
+    inspectorProtoB = serverHasB;
+    compiled = compileNodes(base.server, {
+      ...poolOpts,
+      useProtocolA: inspectorProtoA,
+      useProtocolB: inspectorProtoB,
+      useXhttp: true,
+      useWs: true
+    });
+  }
 
   const protoFilter =
-    (base.filters.protocol === "A" && !activeProtocolA) ||
-    (base.filters.protocol === "B" && !activeProtocolB)
+    (base.filters.protocol === "A" && !inspectorProtoA) ||
+    (base.filters.protocol === "B" && !inspectorProtoB)
       ? "all"
       : base.filters.protocol;
   const transFilter =
-    (base.filters.transport === "xhttp" && !base.form.useXhttp) ||
-    (base.filters.transport === "ws" && !base.form.useWs)
+    (base.filters.transport === "xhttp" && !inspectorXhttp) ||
+    (base.filters.transport === "ws" && !inspectorWs)
       ? "all"
       : base.filters.transport;
   const filters =
@@ -230,19 +259,18 @@ function deriveState(base) {
     ? compiled.plainText
     : visibleNodes.map((n) => n.uri).join("\n");
 
+  const hasAddressSelection = base.form.useIpv4 || base.form.useIpv6 || base.form.useDomain;
   const dirty = !formsEqual(base.form, base.savedForm);
 
   const configBytes = TEXT_ENCODER.encode(JSON.stringify(buildSaveConfig(base.form), null, 2)).length;
-  const feedBytes = compiled.base64Feed.length;
   const templateBytes = TEXT_ENCODER.encode(compiledTemplate).length;
   const payloadLimits = Object.freeze({
     configBytes,
     maxConfigBytes: MAX_CONFIG_JSON_BYTES,
-    feedBytes,
-    maxFeedBytes: MAX_FEED_PAYLOAD_BYTES,
     templateBytes,
+    maxFeedBytes: MAX_FEED_PAYLOAD_BYTES,
     configTooLarge: configBytes > MAX_CONFIG_JSON_BYTES,
-    feedTooLarge: feedBytes > MAX_FEED_PAYLOAD_BYTES || templateBytes > MAX_FEED_PAYLOAD_BYTES
+    feedTooLarge: templateBytes > MAX_FEED_PAYLOAD_BYTES
   });
   const payloadTooLarge = payloadLimits.configTooLarge || payloadLimits.feedTooLarge;
 
@@ -250,16 +278,24 @@ function deriveState(base) {
     !base.saving &&
     base.server.hasKv !== false &&
     parsedPreferred.errors.length === 0 &&
-    hasProtocolSelection &&
-    hasTransport &&
     hasAddressSelection &&
-    compiled.nodes.length > 0 &&
+    compiledTemplate.length > 0 &&
     !payloadTooLarge;
-  const feedUrl = buildFeedUrl(base.origin, base.server.feedToken);
   const usageSummary = summarizeUsage(base.usage.data, base.usage.updatedAt ?? 0);
 
   return Object.freeze({
     ...base,
+    selectedGrantId,
+    selectedGrant,
+    inspector: Object.freeze({
+      label: inspectorLabel,
+      feedUrl: inspectorFeedUrl,
+      isPass: Boolean(selectedGrant),
+      hasProtocolA: inspectorProtoA,
+      hasProtocolB: inspectorProtoB,
+      hasXhttp: inspectorXhttp,
+      hasWs: inspectorWs
+    }),
     filters,
     parsedPreferred,
     compiled,
@@ -267,16 +303,12 @@ function deriveState(base) {
     visibleNodes,
     visiblePlainText,
     dirty,
-    activeProtocolA,
-    activeProtocolB,
-    hasProtocolSelection,
-    hasTransport,
     hasAddressSelection,
     hasAnyProtocol,
     payloadLimits,
     payloadTooLarge,
     canSave,
-    feedUrl,
+    feedUrl: inspectorFeedUrl,
     usageSummary
   });
 }
@@ -303,6 +335,7 @@ export function createInitialState({ isStandalonePages = false, origin = "" } = 
     }),
     savedForm: DEFAULT_FORM,
     form: DEFAULT_FORM,
+    selectedGrantId: null,
     filters: Object.freeze({ protocol: "all", transport: "all" }),
     saving: false,
     saveError: null,
@@ -358,6 +391,7 @@ export function reduceState(state, command) {
         configLoaded: false,
         hasPublishedTemplate: false,
         configError: null,
+        selectedGrantId: null,
         qrTarget: null,
         endpointsModalOpen: false,
         passModal: null,
@@ -388,10 +422,6 @@ export function reduceState(state, command) {
         ? Object.freeze({
             prefix: typeof rawCfg.nodePrefix === "string" ? rawCfg.nodePrefix : "",
             preferredText: Array.isArray(rawCfg.preferredIps) ? rawCfg.preferredIps.join("\n") : "",
-            useProtocolA: boolOrTrue("useProtocolA"),
-            useProtocolB: boolOrTrue("useProtocolB"),
-            useXhttp: boolOrTrue("useXhttp"),
-            useWs: boolOrTrue("useWs"),
             enable0Rtt: boolOrTrue("enable0Rtt"),
             useIpv4: boolOrTrue("useIpv4"),
             useIpv6: boolOrTrue("useIpv6"),
@@ -433,6 +463,12 @@ export function reduceState(state, command) {
           ...state.filters,
           [command.field]: command.value
         })
+      });
+
+    case "PASS_SELECTED":
+      return deriveState({
+        ...state,
+        selectedGrantId: command.grantId || null
       });
 
     case "SAVE_STARTED":
@@ -585,17 +621,21 @@ export function reduceState(state, command) {
         passModal: state.passModal ? Object.freeze({ ...state.passModal, error: null }) : null
       });
 
-    case "GRANT_MUTATION_SUCCEEDED":
+    case "GRANT_MUTATION_SUCCEEDED": {
+      const nextItems = Object.freeze(Array.isArray(command.grants) ? command.grants : state.grants.items);
+      const nextSelected = command.selectId || state.selectedGrantId;
       return deriveState({
         ...state,
+        selectedGrantId: nextSelected,
         grants: Object.freeze({
           loading: false,
           saving: false,
-          items: Object.freeze(Array.isArray(command.grants) ? command.grants : state.grants.items),
+          items: nextItems,
           error: null
         }),
         passModal: command.closeModal ? null : state.passModal
       });
+    }
 
     case "GRANT_MUTATION_FAILED":
       return deriveState({

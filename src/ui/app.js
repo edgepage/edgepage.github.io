@@ -50,13 +50,7 @@ const dom = {
   cfgPrefix: document.getElementById("cfg-prefix"),
   cfgPreferred: document.getElementById("cfg-preferred"),
   preferredErrors: document.getElementById("preferred-errors"),
-  chkProtoA: document.getElementById("chk-proto-a"),
-  chkProtoB: document.getElementById("chk-proto-b"),
-  protocolError: document.getElementById("protocol-error"),
-  chkXhttp: document.getElementById("chk-xhttp"),
-  chkWs: document.getElementById("chk-ws"),
   chk0Rtt: document.getElementById("chk-0rtt"),
-  transportError: document.getElementById("transport-error"),
   chkIpv4: document.getElementById("chk-ipv4"),
   chkIpv6: document.getElementById("chk-ipv6"),
   chkDomain: document.getElementById("chk-domain"),
@@ -64,6 +58,8 @@ const dom = {
   payloadError: document.getElementById("payload-error"),
   saveError: document.getElementById("save-error"),
   saveBtn: document.getElementById("save-btn"),
+  inspectorBadge: document.getElementById("inspector-badge"),
+  inspectorPassSelect: document.getElementById("inspector-pass-select"),
   feedUrlInput: document.getElementById("feed-url-input"),
   copyFeedBtn: document.getElementById("copy-feed-btn"),
   qrFeedBtn: document.getElementById("qr-feed-btn"),
@@ -135,10 +131,6 @@ const TEXT_FIELDS = [
 ];
 
 const TOGGLE_FIELDS = [
-  ["useProtocolA", dom.chkProtoA],
-  ["useProtocolB", dom.chkProtoB],
-  ["useXhttp", dom.chkXhttp],
-  ["useWs", dom.chkWs],
   ["enable0Rtt", dom.chk0Rtt],
   ["useIpv4", dom.chkIpv4],
   ["useIpv6", dom.chkIpv6],
@@ -156,6 +148,7 @@ let inputTimer = null;
 let lastRenderedDiag = null;
 let lastRenderedUsageKey = null;
 let lastRenderedGrantsKey = null;
+let lastRenderedSelectedGrantId = null;
 let lastRenderedHasKv = null;
 let lastRenderedRawText = null;
 let lastRenderedQrUri = null;
@@ -446,13 +439,6 @@ function renderForm(snapshot) {
   for (const [field, el] of TOGGLE_FIELDS) {
     el.checked = snapshot.form[field];
   }
-  const serverHasA = Boolean(snapshot.server.hasProtocolA && snapshot.server.uuid);
-  const serverHasB = Boolean(snapshot.server.hasProtocolB && snapshot.server.token);
-  dom.chkProtoA.disabled = !serverHasA;
-  dom.chkProtoA.checked = serverHasA && snapshot.form.useProtocolA;
-  dom.chkProtoB.disabled = !serverHasB;
-  dom.chkProtoB.checked = serverHasB && snapshot.form.useProtocolB;
-  dom.chk0Rtt.disabled = !snapshot.form.useWs;
 
   const lineErrors = snapshot.parsedPreferred.errors;
   setVisible(dom.preferredErrors, lineErrors.length > 0);
@@ -472,50 +458,73 @@ function renderForm(snapshot) {
     dom.preferredErrors.replaceChildren();
   }
 
-  setVisible(dom.protocolError, snapshot.configLoaded && snapshot.hasAnyProtocol && !snapshot.hasProtocolSelection);
-  setVisible(dom.transportError, !snapshot.hasTransport);
   const addrError = !snapshot.hasAddressSelection
     ? "Select at least one address type."
     : snapshot.configLoaded &&
-        snapshot.hasProtocolSelection &&
-        snapshot.hasTransport &&
         snapshot.parsedPreferred.errors.length === 0 &&
-        snapshot.compiled.nodes.length === 0
+        snapshot.compiledTemplate.length === 0
       ? "No endpoints match the selected address types."
       : "";
   setVisible(dom.addressError, Boolean(addrError));
   dom.addressError.textContent = addrError;
 
   const limits = snapshot.payloadLimits;
-  dom.payloadMeter.textContent = `Feed ${formatKiB(limits.feedBytes)} / ${formatKiB(limits.maxFeedBytes)}`;
+  dom.payloadMeter.textContent = `Template ${formatKiB(limits.templateBytes)} / ${formatKiB(limits.maxFeedBytes)}`;
 
   setVisible(dom.payloadError, snapshot.payloadTooLarge);
   dom.payloadError.textContent = snapshot.payloadTooLarge
     ? `Payload exceeds server limit (Config ${formatKiB(limits.configBytes)} / ${formatKiB(limits.maxConfigBytes)}, ` +
-      `Feed ${formatKiB(limits.feedBytes)} / ${formatKiB(limits.maxFeedBytes)}). Reduce endpoints or protocol combinations.`
+      `Template ${formatKiB(limits.templateBytes)} / ${formatKiB(limits.maxFeedBytes)}). Reduce endpoints.`
     : "";
 
   setVisible(dom.saveError, Boolean(snapshot.saveError));
   dom.saveError.textContent = snapshot.saveError || "";
 
   dom.saveBtn.disabled = !snapshot.canSave;
-  dom.saveBtn.textContent = snapshot.saving ? "Saving…" : "Save Changes";
+  dom.saveBtn.textContent = snapshot.saving ? "Saving…" : "Save Pool";
 }
 
 function renderDistribution(snapshot) {
-  if (snapshot.feedUrl) {
-    dom.feedUrlInput.value = snapshot.feedUrl;
+  const { inspector, grants } = snapshot;
+  dom.inspectorBadge.textContent = inspector.label;
+
+  const hasPassList = snapshot.server.hasKv !== false && grants.items.length > 0;
+  setVisible(dom.inspectorPassSelect, hasPassList);
+  if (hasPassList) {
+    const existingOpts = Array.from(dom.inspectorPassSelect.options).map((o) => `${o.value}:${o.textContent}`);
+    const nextOpts = grants.items.map((g) => `${g.id}:${g.label || g.id}`);
+    if (existingOpts.join("|") !== nextOpts.join("|")) {
+      dom.inspectorPassSelect.replaceChildren(
+        ...grants.items.map((g) => {
+          const opt = document.createElement("option");
+          opt.value = g.id;
+          opt.textContent = g.label || g.id;
+          return opt;
+        })
+      );
+    }
+    if (snapshot.selectedGrantId && dom.inspectorPassSelect.value !== snapshot.selectedGrantId) {
+      dom.inspectorPassSelect.value = snapshot.selectedGrantId;
+    }
+  }
+
+  if (inspector.feedUrl) {
+    dom.feedUrlInput.value = inspector.feedUrl;
     dom.copyFeedBtn.disabled = false;
     dom.qrFeedBtn.disabled = false;
   } else {
-    dom.feedUrlInput.value = "FEED_TOKEN is not configured";
+    dom.feedUrlInput.value = inspector.isPass
+      ? "No feed token on pass"
+      : snapshot.server.hasKv !== false
+        ? "Issue an access pass below for /feed"
+        : "FEED_TOKEN is not configured";
     dom.copyFeedBtn.disabled = true;
     dom.qrFeedBtn.disabled = true;
   }
 
   const optionActive = {
-    protocol: { A: snapshot.activeProtocolA, B: snapshot.activeProtocolB },
-    transport: { xhttp: snapshot.form.useXhttp, ws: snapshot.form.useWs }
+    protocol: { A: inspector.hasProtocolA, B: inspector.hasProtocolB },
+    transport: { xhttp: inspector.hasXhttp, ws: inspector.hasWs }
   };
   for (const [field, el] of FILTER_FIELDS) {
     const activeMap = optionActive[field];
@@ -574,11 +583,16 @@ function renderPasses(snapshot) {
     ? "Loading…"
     : `${count} ${count === 1 ? "pass" : "passes"}`;
 
-  if (lastRenderedGrantsKey === grants && lastRenderedHasKv === hasKv) {
+  if (
+    lastRenderedGrantsKey === grants &&
+    lastRenderedHasKv === hasKv &&
+    lastRenderedSelectedGrantId === snapshot.selectedGrantId
+  ) {
     return;
   }
   lastRenderedGrantsKey = grants;
   lastRenderedHasKv = hasKv;
+  lastRenderedSelectedGrantId = snapshot.selectedGrantId;
 
   if (!hasKv) {
     dom.passesList.replaceChildren();
@@ -597,8 +611,9 @@ function renderPasses(snapshot) {
   dom.passesList.replaceChildren(
     ...grants.items.map((grant) => {
       const summary = summarizeGrant(grant, nowMs);
+      const isSelected = grant.id === snapshot.selectedGrantId;
       const li = document.createElement("li");
-      li.className = "pass-row";
+      li.className = isSelected ? "pass-row is-selected" : "pass-row";
 
       const main = document.createElement("div");
       main.className = "pass-main";
@@ -636,6 +651,15 @@ function renderPasses(snapshot) {
 
       const actions = document.createElement("div");
       actions.className = "pass-actions";
+
+      const inspectBtn = document.createElement("button");
+      inspectBtn.type = "button";
+      inspectBtn.className = "btn btn-secondary btn-xs";
+      inspectBtn.textContent = isSelected ? "Inspecting" : "Inspect";
+      inspectBtn.disabled = isSelected;
+      inspectBtn.addEventListener("click", () => {
+        store.dispatch({ type: "PASS_SELECTED", grantId: grant.id });
+      });
 
       const passFeedUrl = buildFeedUrl(snapshot.origin, grant.feedToken);
       const copyBtn = document.createElement("button");
@@ -683,7 +707,7 @@ function renderPasses(snapshot) {
         store.dispatch({ type: "PASS_MODAL_OPENED", grant });
       });
 
-      actions.append(copyBtn, qrBtn, toggleBtn, editBtn);
+      actions.append(inspectBtn, copyBtn, qrBtn, toggleBtn, editBtn);
       li.append(main, actions);
       return li;
     })
@@ -793,6 +817,7 @@ async function submitGrantMutation(body, successMsg, closeModal) {
   store.dispatch({
     type: "GRANT_MUTATION_SUCCEEDED",
     grants: res.data.grants,
+    selectId: res.data.grant?.id,
     closeModal
   });
   notify(successMsg);
@@ -998,6 +1023,10 @@ for (const [field, el] of FILTER_FIELDS) {
   });
 }
 
+dom.inspectorPassSelect.addEventListener("change", (e) => {
+  store.dispatch({ type: "PASS_SELECTED", grantId: e.target.value });
+});
+
 dom.distributionForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   flushPendingTextInputs();
@@ -1010,7 +1039,6 @@ dom.distributionForm.addEventListener("submit", async (e) => {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       config: buildSaveConfig(snap.form),
-      feeds: { default: snap.compiled.base64Feed },
       templates: { default: snap.compiledTemplate }
     })
   });

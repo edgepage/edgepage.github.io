@@ -601,6 +601,16 @@ textarea {
   border-top: 1px solid var(--border-subtle);
 }
 
+.pass-row.is-selected {
+  background: var(--info-bg);
+}
+
+.tray-head select {
+  min-height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
 .pass-main {
   display: flex;
   flex-direction: column;

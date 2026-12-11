@@ -302,8 +302,6 @@ test("store state transitions are pure, immutable, and derive dirty/canSave flag
     config: {
       nodePrefix: "ER",
       preferredIps: ["104.16.1.1#HK"],
-      useXhttp: true,
-      useWs: false,
       enable0Rtt: true
     }
   });
@@ -312,21 +310,22 @@ test("store state transitions are pure, immutable, and derive dirty/canSave flag
   assert.equal(snap.configLoaded, true);
   assert.equal(snap.dirty, false);
   assert.equal(snap.canSave, true);
-  assert.equal(snap.compiled.nodes.length, 1);
+  assert.equal(snap.compiled.nodes.length, 2);
   assert.equal(snap.feedUrl, "https://relay.example/feed?token=feed-tk");
 
   snap = store.dispatch({
     type: "FORM_FIELD_CHANGED",
-    field: "useXhttp",
-    value: false
+    field: "prefix",
+    value: "NEW"
   });
   assert.equal(snap.dirty, true);
-  assert.equal(snap.hasTransport, false);
-  assert.equal(snap.canSave, false);
-
-  snap = store.dispatch({ type: "FORM_FIELD_CHANGED", field: "useWs", value: true });
   assert.equal(snap.canSave, true);
-  assert.equal(snap.compiled.nodes[0].transport, "ws");
+
+  store.dispatch({ type: "FORM_FIELD_CHANGED", field: "useIpv6", value: false });
+  store.dispatch({ type: "FORM_FIELD_CHANGED", field: "useDomain", value: false });
+  snap = store.dispatch({ type: "FORM_FIELD_CHANGED", field: "useIpv4", value: false });
+  assert.equal(snap.hasAddressSelection, false);
+  assert.equal(snap.canSave, false);
 
   assert.equal(snap.endpointsModalOpen, false);
   snap = store.dispatch({ type: "ENDPOINTS_MODAL_OPENED" });
@@ -335,7 +334,7 @@ test("store state transitions are pure, immutable, and derive dirty/canSave flag
   assert.equal(snap.endpointsModalOpen, false);
 });
 
-test("store derives visiblePlainText for filters and enforces backend payload limits", () => {
+test("store derives visiblePlainText for filters and enforces backend template limits", () => {
   const store = createStore(createInitialState({ origin: "https://relay.example" }));
   store.dispatch({
     type: "CONFIG_LOADED",
@@ -353,8 +352,6 @@ test("store derives visiblePlainText for filters and enforces backend payload li
     config: {
       nodePrefix: "ER",
       preferredIps: ["104.16.1.1#HK"],
-      useXhttp: true,
-      useWs: true,
       enable0Rtt: true
     }
   });
@@ -364,21 +361,21 @@ test("store derives visiblePlainText for filters and enforces backend payload li
   assert.ok(snap.visiblePlainText.startsWith("trojan://"));
   assert.equal(snap.visiblePlainText.includes("vless://"), false);
 
-  const manyLines = Array.from({ length: 700 }, (_, i) => `104.16.${Math.floor(i / 250)}.${(i % 250) + 1}#Node${i}`).join("\n");
+  const manyLines = Array.from({ length: 1000 }, (_, i) => `104.16.${Math.floor(i / 250)}.${(i % 250) + 1}#Node${i}`).join("\n");
   snap = store.dispatch({ type: "FORM_FIELD_CHANGED", field: "preferredText", value: manyLines });
-  assert.equal(snap.compiled.nodes.length, 2800);
-  assert.ok(snap.payloadLimits.feedBytes > MAX_FEED_PAYLOAD_BYTES);
+  assert.equal(snap.compiled.nodes.length, 4000);
+  assert.ok(snap.payloadLimits.templateBytes > MAX_FEED_PAYLOAD_BYTES);
   assert.equal(snap.payloadTooLarge, true);
   assert.equal(snap.canSave, false);
 
   const cfg = buildSaveConfig(snap.form);
-  assert.equal(cfg.preferredIps.length, 700);
+  assert.equal(cfg.preferredIps.length, 1000);
   assert.equal(cfg.nodePrefix, "ER");
-  assert.equal(cfg.useProtocolA, true);
+  assert.equal(cfg.enable0Rtt, true);
   assert.equal(cfg.useIpv6, true);
 });
 
-test("Protocol and Address dimensions filter compiled feed, guard canSave, and reset stale Distribution filters", () => {
+test("Pass Inspector scopes nodes to selected pass, resets stale filters, and Pool guards canSave", () => {
   const store = createStore(createInitialState({ origin: "https://relay.example" }));
   store.dispatch({
     type: "CONFIG_LOADED",
@@ -390,47 +387,76 @@ test("Protocol and Address dimensions filter compiled feed, guard canSave, and r
       feedToken: "feed-tk",
       hasProtocolA: true,
       hasProtocolB: true,
+      hasKv: true,
       configOk: true,
       relays: []
     },
     config: {
       nodePrefix: "ER",
       preferredIps: ["104.16.1.1#V4", "[2606:4700::1]#V6", "cf.example.com#DOM"],
-      useXhttp: true,
-      useWs: true,
       enable0Rtt: true
     }
   });
 
+  store.dispatch({
+    type: "GRANTS_LOADED",
+    grants: [
+      {
+        id: "g-admin",
+        label: "Admin",
+        enabled: true,
+        expiresAt: 0,
+        allowRelay: true,
+        allowTransports: null,
+        hasProtocolA: true,
+        hasProtocolB: true,
+        uuid: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+        token: "admin-b",
+        feedToken: "feed-admin"
+      },
+      {
+        id: "g-guest",
+        label: "Guest",
+        enabled: true,
+        expiresAt: 0,
+        allowRelay: false,
+        allowTransports: ["post"],
+        hasProtocolA: true,
+        hasProtocolB: false,
+        uuid: "22222222-3333-4444-8555-666666666666",
+        token: null,
+        feedToken: "feed-guest"
+      }
+    ]
+  });
+
   let snap = store.getSnapshot();
-  assert.equal(snap.dirty, false);
+  assert.equal(snap.selectedGrantId, "g-admin");
   assert.equal(snap.compiled.nodes.length, 12);
+  assert.equal(snap.feedUrl, "https://relay.example/feed?token=feed-admin");
 
   snap = store.dispatch({ type: "FILTER_CHANGED", field: "protocol", value: "B" });
   assert.equal(snap.visibleNodes.length, 6);
 
-  // Disabling Trojan clears stale Distribution filter "B" -> "all" and halves compiled feed
-  snap = store.dispatch({ type: "FORM_FIELD_CHANGED", field: "useProtocolB", value: false });
-  assert.equal(snap.compiled.nodes.length, 6);
+  // Switching to Guest (Protocol A + XHTTP only) resets stale "B" filter -> "all" and compiles only A/xhttp
+  snap = store.dispatch({ type: "PASS_SELECTED", grantId: "g-guest" });
+  assert.equal(snap.compiled.nodes.length, 3);
   assert.equal(snap.filters.protocol, "all");
-  assert.equal(snap.visibleNodes.length, 6);
+  assert.equal(snap.inspector.hasProtocolB, false);
+  assert.equal(snap.inspector.hasWs, false);
+  assert.equal(snap.feedUrl, "https://relay.example/feed?token=feed-guest");
+  assert.ok(snap.compiled.nodes.every((n) => n.uri.includes("22222222-3333-4444-8555-666666666666")));
 
-  // Disabling both protocols blocks saving
-  snap = store.dispatch({ type: "FORM_FIELD_CHANGED", field: "useProtocolA", value: false });
-  assert.equal(snap.hasProtocolSelection, false);
-  assert.equal(snap.canSave, false);
-
-  // Re-enable VLESS and filter out IPv6 + Domain -> only IPv4 remains
-  store.dispatch({ type: "FORM_FIELD_CHANGED", field: "useProtocolA", value: true });
+  // Address toggles in Endpoint Pool filter Guest's nodes and compiledTemplate
   store.dispatch({ type: "FORM_FIELD_CHANGED", field: "useIpv6", value: false });
   snap = store.dispatch({ type: "FORM_FIELD_CHANGED", field: "useDomain", value: false });
-  assert.equal(snap.compiled.nodes.length, 2);
-  assert.ok(snap.compiled.nodes.every((n) => n.uri.includes("@104.16.1.1:443")));
+  assert.equal(snap.compiled.nodes.length, 1);
+  assert.ok(snap.compiled.nodes[0].uri.includes("@104.16.1.1:443"));
 
   // Filtering out IPv4 too yields 0 matching endpoints and disables saving
   snap = store.dispatch({ type: "FORM_FIELD_CHANGED", field: "useIpv4", value: false });
   assert.equal(snap.hasAddressSelection, false);
-  assert.equal(snap.compiled.nodes.length, 0);
+  assert.equal(snap.compiledTemplate, "");
   assert.equal(snap.canSave, false);
 
   // Unbound KV blocks saving even when all compiled fields are valid
@@ -501,20 +527,20 @@ test("summarizeUsage and store usage transitions compute quota percentages, tier
   assert.equal(snap.usageSummary.remaining, 98500);
 });
 
-test("compileFeedTemplate compiles neutral credential placeholders across both protocols", () => {
+test("compileFeedTemplate compiles tagged neutral placeholders across protocols and transports", () => {
   const tpl = compileFeedTemplate(
     { host: "edge.example", wsPath: "/relay", hasProtocolA: true, hasProtocolB: false },
     {
       prefix: "ER",
-      entries: [{ host: "104.16.1.1", port: 443, isIPv6: false, kind: "ipv4", remark: "SJC" }],
-      useXhttp: true,
-      useWs: false
+      entries: [{ host: "104.16.1.1", port: 443, isIPv6: false, kind: "ipv4", remark: "SJC" }]
     }
   );
   const lines = tpl.split("\n");
-  assert.equal(lines.length, 2);
-  assert.ok(lines[0].startsWith("vless://__CRED_A__@104.16.1.1:443"));
-  assert.ok(lines[1].startsWith("trojan://__CRED_B__@104.16.1.1:443"));
+  assert.equal(lines.length, 4);
+  assert.ok(lines[0].startsWith("A:post|vless://__CRED_A__@104.16.1.1:443"));
+  assert.ok(lines[1].startsWith("A:ws|vless://__CRED_A__@104.16.1.1:443"));
+  assert.ok(lines[2].startsWith("B:post|trojan://__CRED_B__@104.16.1.1:443"));
+  assert.ok(lines[3].startsWith("B:ws|trojan://__CRED_B__@104.16.1.1:443"));
 });
 
 test("buildGrantUpsertPayload, summarizeGrant, and pass modal state transitions behave cleanly", () => {
