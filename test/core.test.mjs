@@ -162,15 +162,15 @@ test("generateSampleEndpoints produces diverse high-yield endpoints respecting a
   assert.equal(domEntries[0].host, "relay.example.com");
   assert.equal(domEntries[0].remark, "Fallback");
 
-  // All IPv4 picks occupy distinct /16 prefixes and avoid .0 / .255 host octets
+  // All IPv4 picks occupy distinct /16 prefixes, avoid .0/.255 host octets, and exclude blocked ranges
   const v4Prefixes = new Set(v4Entries.map((e) => e.host.split(".").slice(0, 2).join(".")));
   assert.equal(v4Prefixes.size, 8);
+  for (const prefix of v4Prefixes) {
+    assert.equal(["188.114", "162.158"].includes(prefix) || prefix.startsWith("172."), false);
+  }
   for (const e of v4Entries) {
     const octets = e.host.split(".").map(Number);
     assert.ok(octets[3] >= 1 && octets[3] <= 254);
-    if (octets[0] === 188 && octets[1] === 114) {
-      assert.ok(octets[2] >= 96 && octets[2] <= 111);
-    }
     if (octets[0] === 103 && octets[1] === 21) {
       assert.equal(octets[2], 244);
     }

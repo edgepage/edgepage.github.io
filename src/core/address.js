@@ -295,21 +295,13 @@ export function importPreferredText(rawText) {
 }
 
 const SAMPLE_IPV4_BUCKETS = [
-  { prefixes: ["104.24", "104.25", "104.26", "104.27"], count: 2, minThird: 0, maxThird: 255 },
+  { prefixes: ["104.24", "104.25", "104.26", "104.27"], count: 3, minThird: 0, maxThird: 255 },
   {
     prefixes: ["104.16", "104.17", "104.18", "104.19", "104.20", "104.21", "104.22", "104.23"],
-    count: 2,
+    count: 4,
     minThird: 0,
     maxThird: 255
   },
-  { prefixes: ["188.114"], count: 1, minThird: 96, maxThird: 111 },
-  {
-    prefixes: ["172.64", "172.65", "172.66", "172.67", "172.68", "172.69", "172.70", "172.71"],
-    count: 1,
-    minThird: 0,
-    maxThird: 255
-  },
-  { prefixes: ["162.158"], count: 1, minThird: 0, maxThird: 255 },
   { prefixes: ["103.21"], count: 1, minThird: 244, maxThird: 244 }
 ];
 
