@@ -8,13 +8,21 @@ import {
   parsePreferredLines,
   parseEndpointSpec
 } from "../src/core/address.js";
-import { compileNodes, filterNodes, buildFeedUrl, resolveEffectiveWsPath } from "../src/core/compiler.js";
+import {
+  buildFeedUrl,
+  compileFeedTemplate,
+  compileNodes,
+  filterNodes,
+  resolveEffectiveWsPath
+} from "../src/core/compiler.js";
 import { encodeQrMatrix, renderQrSvg } from "../src/core/qr.js";
 import {
+  buildGrantUpsertPayload,
   buildSaveConfig,
   createInitialState,
   createStore,
-  MAX_FEED_PAYLOAD_BYTES
+  MAX_FEED_PAYLOAD_BYTES,
+  summarizeGrant
 } from "../src/core/state.js";
 import { summarizeUsage } from "../src/core/usage.js";
 
@@ -491,4 +499,94 @@ test("summarizeUsage and store usage transitions compute quota percentages, tier
   assert.equal(snap.usage.loading, false);
   assert.equal(snap.usageSummary.total, 1500);
   assert.equal(snap.usageSummary.remaining, 98500);
+});
+
+test("compileFeedTemplate compiles neutral credential placeholders across both protocols", () => {
+  const tpl = compileFeedTemplate(
+    { host: "edge.example", wsPath: "/relay", hasProtocolA: true, hasProtocolB: false },
+    {
+      prefix: "ER",
+      entries: [{ host: "104.16.1.1", port: 443, isIPv6: false, kind: "ipv4", remark: "SJC" }],
+      useXhttp: true,
+      useWs: false
+    }
+  );
+  const lines = tpl.split("\n");
+  assert.equal(lines.length, 2);
+  assert.ok(lines[0].startsWith("vless://__CRED_A__@104.16.1.1:443"));
+  assert.ok(lines[1].startsWith("trojan://__CRED_B__@104.16.1.1:443"));
+});
+
+test("buildGrantUpsertPayload, summarizeGrant, and pass modal state transitions behave cleanly", () => {
+  const store = createStore(createInitialState({ origin: "https://edge.example" }));
+  store.dispatch({
+    type: "CONFIG_LOADED",
+    server: { host: "edge.example", hasProtocolA: true, uuid: "u", hasKv: true },
+    config: null
+  });
+  assert.equal(store.getSnapshot().hasPublishedTemplate, false);
+  assert.ok(store.getSnapshot().compiledTemplate.includes("__CRED_A__"));
+
+  // Open create modal, customize fields, and validate payload
+  store.dispatch({ type: "PASS_MODAL_OPENED", grant: null });
+  store.dispatch({ type: "PASS_MODAL_FIELD_CHANGED", field: "label", value: "Alice" });
+  store.dispatch({ type: "PASS_MODAL_FIELD_CHANGED", field: "durationPreset", value: "custom" });
+  store.dispatch({ type: "PASS_MODAL_FIELD_CHANGED", field: "customDays", value: "90" });
+  store.dispatch({ type: "PASS_MODAL_FIELD_CHANGED", field: "allowRelay", value: false });
+  store.dispatch({ type: "PASS_MODAL_FIELD_CHANGED", field: "maxConcurrent", value: "3" });
+
+  const built = buildGrantUpsertPayload(store.getSnapshot().passModal);
+  assert.equal(built.ok, true);
+  assert.deepEqual(built.body, {
+    action: "upsert",
+    grant: {
+      label: "Alice",
+      enabled: true,
+      allowRelay: false,
+      allowTransports: ["post"],
+      maxConcurrent: 3,
+      useProtocolA: true,
+      useProtocolB: false,
+      ttlSeconds: 90 * 86400
+    }
+  });
+
+  // Invalid custom days fails cleanly
+  store.dispatch({ type: "PASS_MODAL_FIELD_CHANGED", field: "customDays", value: "0" });
+  assert.equal(buildGrantUpsertPayload(store.getSnapshot().passModal).ok, false);
+
+  // Edit mode defaults to keep expiry
+  const existingGrant = {
+    id: "g_123",
+    label: "Alice",
+    enabled: true,
+    expiresAt: 1_800_000_000_000,
+    allowRelay: false,
+    allowTransports: ["post"],
+    maxConcurrent: 3,
+    hasProtocolA: true,
+    hasProtocolB: false,
+    feedToken: "feed_abc"
+  };
+  store.dispatch({ type: "PASS_MODAL_OPENED", grant: existingGrant });
+  const editBuilt = buildGrantUpsertPayload(store.getSnapshot().passModal);
+  assert.equal(editBuilt.ok, true);
+  assert.equal("ttlSeconds" in editBuilt.body.grant, false);
+  assert.equal(editBuilt.body.grant.id, "g_123");
+
+  // summarizeGrant derives status & badges
+  const nowMs = 1_800_000_000_000 - 3 * 86400 * 1000;
+  const activeSummary = summarizeGrant(existingGrant, nowMs);
+  assert.equal(activeSummary.statusTier, "ok");
+  assert.equal(activeSummary.statusLabel, "Active");
+  assert.equal(activeSummary.expiryLabel, "3d left");
+  assert.deepEqual(activeSummary.badges, ["VLESS", "XHTTP only", "Direct only", "Max 3"]);
+
+  const expiredSummary = summarizeGrant(existingGrant, 1_800_000_000_000);
+  assert.equal(expiredSummary.statusTier, "err");
+  assert.equal(expiredSummary.statusLabel, "Expired");
+
+  const disabledSummary = summarizeGrant({ ...existingGrant, enabled: false }, nowMs);
+  assert.equal(disabledSummary.statusTier, "warn");
+  assert.equal(disabledSummary.statusLabel, "Disabled");
 });

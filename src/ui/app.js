@@ -1,6 +1,13 @@
 import { generateSampleEndpoints, importPreferredText, mergePreferredTexts } from "../core/address.js";
+import { buildFeedUrl } from "../core/compiler.js";
 import { renderQrSvg } from "../core/qr.js";
-import { buildSaveConfig, createInitialState, createStore } from "../core/state.js";
+import {
+  buildGrantUpsertPayload,
+  buildSaveConfig,
+  createInitialState,
+  createStore,
+  summarizeGrant
+} from "../core/state.js";
 
 const INPUT_DEBOUNCE_MS = 120;
 const MAX_IMPORT_FILE_BYTES = 1024 * 1024;
@@ -95,6 +102,30 @@ const dom = {
   epModeAppend: document.getElementById("ep-mode-append"),
   epImportFile: document.getElementById("ep-import-file"),
   epGenerateBtn: document.getElementById("ep-generate-btn"),
+  passesPanel: document.getElementById("passes-panel"),
+  passesCount: document.getElementById("passes-count"),
+  issuePassBtn: document.getElementById("issue-pass-btn"),
+  passesError: document.getElementById("passes-error"),
+  passesNoKv: document.getElementById("passes-no-kv"),
+  passesList: document.getElementById("passes-list"),
+  passesFoot: document.getElementById("passes-foot"),
+  passModal: document.getElementById("pass-modal"),
+  passModalTitle: document.getElementById("pass-modal-title"),
+  passCloseBtn: document.getElementById("pass-close-btn"),
+  passForm: document.getElementById("pass-form"),
+  passModalError: document.getElementById("pass-modal-error"),
+  passLabel: document.getElementById("pass-label"),
+  passDuration: document.getElementById("pass-duration"),
+  passCustomDaysField: document.getElementById("pass-custom-days-field"),
+  passCustomDays: document.getElementById("pass-custom-days"),
+  passProtoA: document.getElementById("pass-proto-a"),
+  passProtoB: document.getElementById("pass-proto-b"),
+  passTransport: document.getElementById("pass-transport"),
+  passMaxConc: document.getElementById("pass-max-conc"),
+  passAllowRelay: document.getElementById("pass-allow-relay"),
+  passEnabled: document.getElementById("pass-enabled"),
+  passDeleteBtn: document.getElementById("pass-delete-btn"),
+  passSaveBtn: document.getElementById("pass-save-btn"),
   toast: document.getElementById("toast")
 };
 
@@ -124,6 +155,8 @@ let toastTimer = null;
 let inputTimer = null;
 let lastRenderedDiag = null;
 let lastRenderedUsageKey = null;
+let lastRenderedGrantsKey = null;
+let lastRenderedHasKv = null;
 let lastRenderedRawText = null;
 let lastRenderedQrUri = null;
 
@@ -526,6 +559,178 @@ function renderQrModal(qrTarget) {
   dom.qrSvgHost.innerHTML = svg || "<p class='muted'>URL too long for QR code</p>";
 }
 
+function renderPasses(snapshot) {
+  const hasKv = snapshot.server.hasKv !== false;
+  const grants = snapshot.grants;
+  setVisible(dom.passesNoKv, snapshot.configLoaded && !hasKv);
+  setVisible(dom.passesFoot, hasKv && grants.items.length > 0 && !snapshot.hasPublishedTemplate);
+  dom.issuePassBtn.disabled = !hasKv || grants.loading || grants.saving;
+
+  setVisible(dom.passesError, Boolean(grants.error));
+  dom.passesError.textContent = grants.error || "";
+
+  const count = grants.items.length;
+  dom.passesCount.textContent = grants.loading
+    ? "Loading…"
+    : `${count} ${count === 1 ? "pass" : "passes"}`;
+
+  if (lastRenderedGrantsKey === grants && lastRenderedHasKv === hasKv) {
+    return;
+  }
+  lastRenderedGrantsKey = grants;
+  lastRenderedHasKv = hasKv;
+
+  if (!hasKv) {
+    dom.passesList.replaceChildren();
+    return;
+  }
+
+  if (count === 0) {
+    const empty = document.createElement("li");
+    empty.className = "kv-row muted";
+    empty.textContent = grants.loading ? "Loading access passes…" : "No access passes issued yet";
+    dom.passesList.replaceChildren(empty);
+    return;
+  }
+
+  const nowMs = Date.now();
+  dom.passesList.replaceChildren(
+    ...grants.items.map((grant) => {
+      const summary = summarizeGrant(grant, nowMs);
+      const li = document.createElement("li");
+      li.className = "pass-row";
+
+      const main = document.createElement("div");
+      main.className = "pass-main";
+
+      const titleLine = document.createElement("div");
+      titleLine.className = "pass-title-line";
+      const chip = document.createElement("span");
+      chip.className =
+        summary.statusTier === "err"
+          ? "status-chip is-err"
+          : summary.statusTier === "warn"
+            ? "status-chip is-warn"
+            : "status-chip is-ok";
+      chip.textContent = summary.statusLabel;
+
+      const labelEl = document.createElement("span");
+      labelEl.className = "pass-label";
+      labelEl.textContent = grant.label || grant.id;
+
+      const expiryEl = document.createElement("span");
+      expiryEl.className = summary.statusTier === "err" ? "muted is-err" : "muted";
+      expiryEl.textContent = summary.expiryLabel;
+      titleLine.append(chip, labelEl, expiryEl);
+
+      const metaLine = document.createElement("div");
+      metaLine.className = "pass-meta-line";
+      for (const badgeText of summary.badges) {
+        const badge = document.createElement("span");
+        badge.className = "badge";
+        badge.textContent = badgeText;
+        metaLine.append(badge);
+      }
+
+      main.append(titleLine, metaLine);
+
+      const actions = document.createElement("div");
+      actions.className = "pass-actions";
+
+      const passFeedUrl = buildFeedUrl(snapshot.origin, grant.feedToken);
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "btn btn-secondary btn-xs";
+      copyBtn.textContent = "Copy Feed";
+      copyBtn.disabled = !passFeedUrl;
+      copyBtn.addEventListener("click", () => {
+        if (passFeedUrl) void copyText(passFeedUrl, "Copied pass feed URL");
+      });
+
+      const qrBtn = document.createElement("button");
+      qrBtn.type = "button";
+      qrBtn.className = "btn btn-secondary btn-xs";
+      qrBtn.textContent = "QR";
+      qrBtn.disabled = !passFeedUrl;
+      qrBtn.addEventListener("click", () => {
+        if (passFeedUrl) {
+          store.dispatch({
+            type: "QR_SELECTED",
+            target: { label: `${grant.label || grant.id} Feed QR`, uri: passFeedUrl }
+          });
+        }
+      });
+
+      const toggleBtn = document.createElement("button");
+      toggleBtn.type = "button";
+      toggleBtn.className = "btn btn-secondary btn-xs";
+      toggleBtn.textContent = grant.enabled ? "Disable" : "Enable";
+      toggleBtn.disabled = grants.saving;
+      toggleBtn.addEventListener("click", () => {
+        void submitGrantMutation(
+          { action: "upsert", grant: { id: grant.id, enabled: !grant.enabled } },
+          grant.enabled ? "Pass disabled" : "Pass enabled",
+          false
+        );
+      });
+
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "btn btn-secondary btn-xs";
+      editBtn.textContent = "Edit";
+      editBtn.disabled = grants.saving;
+      editBtn.addEventListener("click", () => {
+        store.dispatch({ type: "PASS_MODAL_OPENED", grant });
+      });
+
+      actions.append(copyBtn, qrBtn, toggleBtn, editBtn);
+      li.append(main, actions);
+      return li;
+    })
+  );
+}
+
+function renderPassModal(snapshot) {
+  const modal = snapshot.passModal;
+  setVisible(dom.passModal, Boolean(modal));
+  if (!modal) return;
+
+  const isEdit = modal.mode === "edit";
+  dom.passModalTitle.textContent = isEdit ? "Edit Access Pass" : "Issue Access Pass";
+  const keepOpt = dom.passDuration.querySelector('option[value="keep"]');
+  if (keepOpt) {
+    keepOpt.hidden = !isEdit;
+    keepOpt.disabled = !isEdit;
+  }
+
+  syncInput(dom.passLabel, modal.label);
+  if (dom.passDuration.value !== modal.durationPreset) {
+    dom.passDuration.value = modal.durationPreset;
+  }
+  setVisible(dom.passCustomDaysField, modal.durationPreset === "custom");
+  syncInput(dom.passCustomDays, modal.customDays);
+
+  dom.passProtoA.checked = modal.useProtocolA;
+  dom.passProtoB.checked = modal.useProtocolB;
+  if (dom.passTransport.value !== modal.transportMode) {
+    dom.passTransport.value = modal.transportMode;
+  }
+  syncInput(dom.passMaxConc, modal.maxConcurrent);
+  dom.passAllowRelay.checked = modal.allowRelay;
+  dom.passEnabled.checked = modal.enabled;
+
+  setVisible(dom.passModalError, Boolean(modal.error));
+  dom.passModalError.textContent = modal.error || "";
+  setVisible(dom.passDeleteBtn, isEdit);
+  dom.passDeleteBtn.disabled = snapshot.grants.saving;
+  dom.passSaveBtn.disabled = snapshot.grants.saving;
+  dom.passSaveBtn.textContent = snapshot.grants.saving
+    ? "Saving…"
+    : isEdit
+      ? "Save Pass"
+      : "Issue Pass";
+}
+
 function render(snapshot) {
   setVisible(dom.checkingView, snapshot.auth === "checking");
   setVisible(dom.standaloneView, snapshot.auth === "standalone");
@@ -550,8 +755,47 @@ function render(snapshot) {
   renderDiag(snapshot.diag);
   renderForm(snapshot);
   renderDistribution(snapshot);
+  renderPasses(snapshot);
+  renderPassModal(snapshot);
   renderQrModal(snapshot.qrTarget);
   setVisible(dom.endpointsModal, snapshot.endpointsModalOpen);
+}
+
+async function fetchGrants() {
+  store.dispatch({ type: "GRANTS_LOAD_STARTED" });
+  const res = await requestJson("/grants");
+  if (!res.ok) {
+    store.dispatch({
+      type: "GRANTS_LOAD_FAILED",
+      error: res.networkError ? "Network error loading passes" : `Failed to load passes (HTTP ${res.status})`
+    });
+    return;
+  }
+  store.dispatch({ type: "GRANTS_LOADED", grants: res.data.grants });
+}
+
+async function submitGrantMutation(body, successMsg, closeModal) {
+  store.dispatch({ type: "GRANT_MUTATION_STARTED" });
+  const res = await requestJson("/grants", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  if (!res.ok) {
+    store.dispatch({
+      type: "GRANT_MUTATION_FAILED",
+      error: res.networkError
+        ? "Network error updating pass"
+        : `Pass update failed: ${res.data?.error || `HTTP ${res.status}`}`
+    });
+    return;
+  }
+  store.dispatch({
+    type: "GRANT_MUTATION_SUCCEEDED",
+    grants: res.data.grants,
+    closeModal
+  });
+  notify(successMsg);
 }
 
 async function fetchUsage(refresh = false) {
@@ -589,6 +833,9 @@ async function fetchConfig() {
   });
   if (res.data.server?.hasUsage) {
     void fetchUsage(false);
+  }
+  if (res.data.server?.hasKv !== false) {
+    void fetchGrants();
   }
 }
 
@@ -763,7 +1010,8 @@ dom.distributionForm.addEventListener("submit", async (e) => {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       config: buildSaveConfig(snap.form),
-      feeds: { default: snap.compiled.base64Feed }
+      feeds: { default: snap.compiled.base64Feed },
+      templates: { default: snap.compiledTemplate }
     })
   });
   if (res.ok) {
@@ -833,11 +1081,57 @@ dom.endpointsModal.addEventListener("drop", (e) => {
   e.preventDefault();
   void importPreferredFile(file, dom.epModeAppend.checked ? "append" : "replace", true);
 });
+dom.issuePassBtn.addEventListener("click", () => {
+  store.dispatch({ type: "PASS_MODAL_OPENED", grant: null });
+});
+dom.passCloseBtn.addEventListener("click", () => {
+  store.dispatch({ type: "PASS_MODAL_CLOSED" });
+});
+dom.passModal.addEventListener("click", (e) => {
+  if (e.target === dom.passModal) {
+    store.dispatch({ type: "PASS_MODAL_CLOSED" });
+  }
+});
+for (const [field, el, prop] of [
+  ["label", dom.passLabel, "value"],
+  ["durationPreset", dom.passDuration, "value"],
+  ["customDays", dom.passCustomDays, "value"],
+  ["useProtocolA", dom.passProtoA, "checked"],
+  ["useProtocolB", dom.passProtoB, "checked"],
+  ["transportMode", dom.passTransport, "value"],
+  ["maxConcurrent", dom.passMaxConc, "value"],
+  ["allowRelay", dom.passAllowRelay, "checked"],
+  ["enabled", dom.passEnabled, "checked"]
+]) {
+  const ev = prop === "value" && (el.tagName === "INPUT") ? "input" : "change";
+  el.addEventListener(ev, (e) => {
+    store.dispatch({ type: "PASS_MODAL_FIELD_CHANGED", field, value: e.target[prop] });
+  });
+}
+dom.passForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const snap = store.getSnapshot();
+  if (!snap.passModal || snap.grants.saving) return;
+  const built = buildGrantUpsertPayload(snap.passModal);
+  if (!built.ok) {
+    store.dispatch({ type: "GRANT_MUTATION_FAILED", error: built.error });
+    return;
+  }
+  const msg = snap.passModal.mode === "edit" ? "Pass updated" : "Pass issued";
+  void submitGrantMutation(built.body, msg, true);
+});
+dom.passDeleteBtn.addEventListener("click", () => {
+  const snap = store.getSnapshot();
+  const id = snap.passModal?.grantId;
+  if (!id || snap.grants.saving) return;
+  void submitGrantMutation({ action: "delete", id }, "Pass deleted", true);
+});
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   const snap = store.getSnapshot();
   if (snap.qrTarget) store.dispatch({ type: "QR_SELECTED", target: null });
   if (snap.endpointsModalOpen) store.dispatch({ type: "ENDPOINTS_MODAL_CLOSED" });
+  if (snap.passModal) store.dispatch({ type: "PASS_MODAL_CLOSED" });
 });
 
 bootstrap();

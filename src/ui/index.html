@@ -282,6 +282,26 @@
           </div>
         </section>
         </div>
+
+        <section id="passes-panel" class="tray" aria-label="Access Passes">
+          <div class="tray-head">
+            <div class="row">
+              <span>Access Passes</span>
+              <span id="passes-count" class="badge">0 passes</span>
+            </div>
+            <button type="button" class="btn btn-secondary btn-xs" id="issue-pass-btn">Issue Pass</button>
+          </div>
+          <div class="tray-body">
+            <div id="passes-error" class="banner banner-danger diag-banner hidden" role="alert"></div>
+            <p id="passes-no-kv" class="muted pad hidden">
+              Bind a KV namespace named <code>KV</code> to issue and manage per-user access passes.
+            </p>
+            <ul id="passes-list" class="kv-list"></ul>
+          </div>
+          <div id="passes-foot" class="tray-foot hidden">
+            <span>Click <strong>Save Changes</strong> in Configuration at least once to publish the shared <code>/feed</code> template for passes.</span>
+          </div>
+        </section>
       </div>
     </main>
 
@@ -340,6 +360,76 @@
           </p>
           <button type="button" class="btn btn-secondary" id="ep-generate-btn">Generate Sample Pool</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="pass-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pass-modal-title">
+    <div class="tray modal-tray modal-wide">
+      <div class="tray-head">
+        <strong id="pass-modal-title" class="truncate">Issue Access Pass</strong>
+        <button type="button" class="btn btn-secondary btn-sm" id="pass-close-btn">Close</button>
+      </div>
+      <div class="tray-body pad">
+        <form id="pass-form" class="stack">
+          <div id="pass-modal-error" class="banner banner-danger hidden" role="alert"></div>
+
+          <div class="field">
+            <label for="pass-label">Label</label>
+            <input type="text" id="pass-label" maxlength="64" placeholder="e.g. Guest Phone">
+          </div>
+
+          <div class="form-grid">
+            <div class="field">
+              <label for="pass-duration">Validity</label>
+              <select id="pass-duration">
+                <option value="keep">Keep current expiry</option>
+                <option value="7d">7 Days</option>
+                <option value="30d">30 Days</option>
+                <option value="1y">1 Year</option>
+                <option value="permanent">Permanent</option>
+                <option value="custom">Custom Days</option>
+              </select>
+            </div>
+            <div id="pass-custom-days-field" class="field hidden">
+              <label for="pass-custom-days">Days (1–3650)</label>
+              <input type="number" id="pass-custom-days" min="1" max="3650" value="30">
+            </div>
+          </div>
+
+          <div class="field">
+            <span class="label">Protocols</span>
+            <div class="checks">
+              <label class="check"><input type="checkbox" id="pass-proto-a"> VLESS</label>
+              <label class="check"><input type="checkbox" id="pass-proto-b"> Trojan</label>
+            </div>
+          </div>
+
+          <div class="form-grid">
+            <div class="field">
+              <label for="pass-transport">Allowed Transport</label>
+              <select id="pass-transport">
+                <option value="post">XHTTP only</option>
+                <option value="ws">WebSocket only</option>
+                <option value="all">XHTTP &amp; WebSocket</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="pass-max-conc">Max Concurrent (0 = ∞)</label>
+              <input type="number" id="pass-max-conc" min="0" max="1000" value="0">
+            </div>
+          </div>
+
+          <div class="checks">
+            <label class="check"><input type="checkbox" id="pass-allow-relay"> Allow RELAY fallback</label>
+            <label class="check"><input type="checkbox" id="pass-enabled"> Enabled</label>
+          </div>
+
+          <div class="row modal-actions">
+            <button type="button" class="btn btn-danger hidden" id="pass-delete-btn">Delete Pass</button>
+            <button type="submit" class="btn btn-primary" id="pass-save-btn">Issue Pass</button>
+          </div>
+        </form>
       </div>
     </div>
   </div>

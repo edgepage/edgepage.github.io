@@ -20,6 +20,7 @@
   --warn-border: rgba(180, 83, 9, 0.35);
   --pages: #3b82f6;
   --danger: #ef4444;
+  --danger-fg: #ffffff;
   --danger-soft: rgba(239, 68, 68, 0.14);
   --danger-border: rgba(239, 68, 68, 0.35);
   --danger-bg: rgba(239, 68, 68, 0.07);
@@ -47,6 +48,7 @@
     --warn-border: rgba(251, 191, 36, 0.38);
     --pages: #60a5fa;
     --danger: #f87171;
+    --danger-fg: #111827;
     --danger-soft: rgba(248, 113, 113, 0.16);
     --danger-border: rgba(248, 113, 113, 0.38);
     --danger-bg: rgba(248, 113, 113, 0.1);
@@ -559,6 +561,71 @@ textarea {
   background: var(--well);
 }
 
+.btn-danger {
+  background: var(--danger);
+  color: var(--danger-fg);
+}
+
+.btn-danger:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.form-grid select {
+  width: 100%;
+}
+
+.modal-actions {
+  justify-content: flex-end;
+}
+
+.modal-actions .btn-danger {
+  flex: 0 0 auto;
+}
+
+.pass-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  font-size: 13px;
+}
+
+.pass-row + .pass-row {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.pass-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pass-title-line,
+.pass-meta-line,
+.pass-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pass-label {
+  font-weight: 550;
+  color: var(--text);
+}
+
+.pass-actions {
+  flex-shrink: 0;
+}
+
 .btn-sm {
   min-height: 32px;
   padding: 0 11px;
@@ -748,5 +815,14 @@ textarea {
 
   .check {
     min-height: 36px;
+  }
+
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .pass-row {
+    flex-direction: column;
+    align-items: stretch;
   }
 }

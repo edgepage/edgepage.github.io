@@ -78,6 +78,15 @@ export function compileNodes(serverFacts, options) {
   const encodedXhttpPath = encodeURIComponent(effectiveWsPath);
   const encodedWsPath = encodeURIComponent(enable0Rtt ? `${effectiveWsPath}?ed=2048` : effectiveWsPath);
 
+  const includeA = options?.placeholderMode
+    ? useProtocolA
+    : Boolean(useProtocolA && serverFacts.hasProtocolA && serverFacts.uuid);
+  const includeB = options?.placeholderMode
+    ? useProtocolB
+    : Boolean(useProtocolB && serverFacts.hasProtocolB && serverFacts.token);
+  const credA = options?.placeholderMode ? "__CRED_A__" : encodeURIComponent(serverFacts.uuid || "");
+  const credB = options?.placeholderMode ? "__CRED_B__" : encodeURIComponent(serverFacts.token || "");
+
   const nodes = [];
 
   for (let idx = 0; idx < entries.length; idx++) {
@@ -86,11 +95,11 @@ export function compileNodes(serverFacts, options) {
     const port = entry.port || 443;
     const remark = entry.remark || "";
 
-    if (useProtocolA && serverFacts.hasProtocolA && serverFacts.uuid) {
+    if (includeA) {
       if (useXhttp) {
         const label = makeNodeTag(prefix, remark, "VLESS", "XHTTP", idx, entries.length);
         const uri =
-          `vless://${encodeURIComponent(serverFacts.uuid)}@${connectHost}:${port}` +
+          `vless://${credA}@${connectHost}:${port}` +
           `?encryption=none&security=tls&sni=${encodedHost}&type=xhttp&mode=stream-one` +
           `&host=${encodedHost}&path=${encodedXhttpPath}#${encodeURIComponent(label)}`;
         nodes.push(Object.freeze({ id: `A-xhttp-${idx}`, protocol: "A", transport: "xhttp", label, uri }));
@@ -98,19 +107,18 @@ export function compileNodes(serverFacts, options) {
       if (useWs) {
         const label = makeNodeTag(prefix, remark, "VLESS", "WS", idx, entries.length);
         const uri =
-          `vless://${encodeURIComponent(serverFacts.uuid)}@${connectHost}:${port}` +
+          `vless://${credA}@${connectHost}:${port}` +
           `?encryption=none&security=tls&sni=${encodedHost}&type=ws` +
           `&host=${encodedHost}&path=${encodedWsPath}#${encodeURIComponent(label)}`;
         nodes.push(Object.freeze({ id: `A-ws-${idx}`, protocol: "A", transport: "ws", label, uri }));
       }
     }
 
-    if (useProtocolB && serverFacts.hasProtocolB && serverFacts.token) {
-      const encodedToken = encodeURIComponent(serverFacts.token);
+    if (includeB) {
       if (useXhttp) {
         const label = makeNodeTag(prefix, remark, "Trojan", "XHTTP", idx, entries.length);
         const uri =
-          `trojan://${encodedToken}@${connectHost}:${port}` +
+          `trojan://${credB}@${connectHost}:${port}` +
           `?security=tls&sni=${encodedHost}&type=xhttp&mode=stream-one` +
           `&host=${encodedHost}&path=${encodedXhttpPath}#${encodeURIComponent(label)}`;
         nodes.push(Object.freeze({ id: `B-xhttp-${idx}`, protocol: "B", transport: "xhttp", label, uri }));
@@ -118,7 +126,7 @@ export function compileNodes(serverFacts, options) {
       if (useWs) {
         const label = makeNodeTag(prefix, remark, "Trojan", "WS", idx, entries.length);
         const uri =
-          `trojan://${encodedToken}@${connectHost}:${port}` +
+          `trojan://${credB}@${connectHost}:${port}` +
           `?security=tls&sni=${encodedHost}&type=ws` +
           `&host=${encodedHost}&path=${encodedWsPath}#${encodeURIComponent(label)}`;
         nodes.push(Object.freeze({ id: `B-ws-${idx}`, protocol: "B", transport: "ws", label, uri }));
@@ -130,9 +138,13 @@ export function compileNodes(serverFacts, options) {
   return Object.freeze({
     nodes: Object.freeze(nodes),
     plainText,
-    base64Feed: encodeUtf8Base64(plainText),
+    base64Feed: options?.placeholderMode ? "" : encodeUtf8Base64(plainText),
     effectiveWsPath
   });
+}
+
+export function compileFeedTemplate(serverFacts, options) {
+  return compileNodes(serverFacts, { ...options, placeholderMode: true }).plainText;
 }
 
 export function filterNodes(nodes, filters) {
