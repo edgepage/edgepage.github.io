@@ -580,7 +580,7 @@ test("buildGrantUpsertPayload, summarizeGrant, and pass modal state transitions 
   assert.equal(disabledSummary.statusLabel, "Disabled");
 });
 
-test("state renders sample PASS_UUID Pool Preview when KV is bound without env UUID/TOKEN", () => {
+test("state compiles Pool Preview using real active passes without PASS_UUID and selects Admin by default", () => {
   const store = createStore(createInitialState({ origin: "https://edge.example.com" }));
   store.dispatch({
     type: "CONFIG_LOADED",
@@ -597,11 +597,72 @@ test("state renders sample PASS_UUID Pool Preview when KV is bound without env U
     },
     config: { nodePrefix: "ER", preferredIps: ["1.1.1.1#HK"] }
   });
-  const snap = store.getSnapshot();
-  assert.equal(snap.hasAnyProtocol, false);
-  assert.equal(snap.passPreviewOnly, true);
+
+  // No grants yet and no env credentials -> empty preview (no PASS_UUID fake links)
+  let snap = store.getSnapshot();
+  assert.equal(snap.visibleNodes.length, 0);
+  assert.equal(snap.visiblePlainText, "");
   assert.equal(snap.canSave, true);
-  assert.ok(snap.visibleNodes.length > 0);
-  assert.ok(snap.visiblePlainText.includes("vless://PASS_UUID@1.1.1.1:443"));
   assert.ok(snap.compiledTemplate.includes("vless://__CRED_A__@1.1.1.1:443"));
+
+  // Load default Admin pass + a restricted guest pass -> defaults to Admin with real keys
+  store.dispatch({
+    type: "GRANTS_LOADED",
+    grants: [
+      {
+        id: "g-guest",
+        isDefault: false,
+        label: "Phone",
+        enabled: true,
+        expiresAt: 0,
+        allowRelay: true,
+        allowTransports: ["post"],
+        allowAddresses: ["ipv4"],
+        hasProtocolA: true,
+        hasProtocolB: false,
+        uuid: "22222222-3333-4444-8555-666666666666",
+        token: null,
+        feedToken: "feed-phone"
+      },
+      {
+        id: "g_admin",
+        isDefault: true,
+        label: "Admin",
+        enabled: true,
+        expiresAt: 0,
+        allowRelay: true,
+        allowTransports: null,
+        allowAddresses: null,
+        hasProtocolA: true,
+        hasProtocolB: true,
+        uuid: "11111111-2222-4333-8444-555555555555",
+        token: "admin-secret",
+        feedToken: "feed-admin"
+      }
+    ]
+  });
+
+  snap = store.getSnapshot();
+  assert.equal(snap.previewGrantId, "g_admin");
+  assert.equal(snap.visibleNodes.length, 4);
+  assert.ok(snap.visiblePlainText.includes("vless://11111111-2222-4333-8444-555555555555@1.1.1.1:443"));
+  assert.ok(snap.visiblePlainText.includes("trojan://admin-secret@1.1.1.1:443"));
+
+  // Switch preview pass to Phone (XHTTP only, VLESS only) and clamp filters cleanly
+  store.dispatch({ type: "FILTER_CHANGED", field: "protocol", value: "B" });
+  assert.equal(store.getSnapshot().filters.protocol, "B");
+  snap = store.dispatch({ type: "PREVIEW_GRANT_CHANGED", grantId: "g-guest" });
+  assert.equal(snap.previewGrantId, "g-guest");
+  assert.equal(snap.filters.protocol, "all");
+  assert.equal(snap.visibleNodes.length, 1);
+  assert.ok(snap.visiblePlainText.includes("vless://22222222-3333-4444-8555-666666666666@1.1.1.1:443"));
+
+  // Default pass modal state exposes isDefault=true
+  snap = store.dispatch({ type: "PASS_MODAL_OPENED", grant: snap.grants.items[1] });
+  assert.equal(snap.passModal.isDefault, true);
+  assert.deepEqual(summarizeGrant(snap.grants.items[1], 1_700_000_000_000).badges, [
+    "Default",
+    "VLESS",
+    "Trojan"
+  ]);
 });

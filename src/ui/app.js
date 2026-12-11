@@ -38,10 +38,6 @@ const dom = {
   dirtyBadge: document.getElementById("dirty-badge"),
   popBadge: document.getElementById("pop-badge"),
   serverAlert: document.getElementById("server-alert"),
-  factHost: document.getElementById("fact-host"),
-  factWsPath: document.getElementById("fact-wspath"),
-  factRelays: document.getElementById("fact-relays"),
-  factEnvRoot: document.getElementById("fact-env-root"),
   diagPanel: document.getElementById("diag-panel"),
   diagSummary: document.getElementById("diag-summary"),
   diagError: document.getElementById("diag-error"),
@@ -53,9 +49,11 @@ const dom = {
   payloadError: document.getElementById("payload-error"),
   saveError: document.getElementById("save-error"),
   saveBtn: document.getElementById("save-btn"),
+  previewPassSelect: document.getElementById("preview-pass-select"),
   filterProtocol: document.getElementById("filter-protocol"),
   filterTransport: document.getElementById("filter-transport"),
   poolPreviewBadge: document.getElementById("pool-preview-badge"),
+  previewPassWarning: document.getElementById("preview-pass-warning"),
   nodesMeta: document.getElementById("nodes-meta"),
   copyVisibleBtn: document.getElementById("copy-visible-btn"),
   visibleCount: document.getElementById("visible-count"),
@@ -116,6 +114,7 @@ const dom = {
   passAllowRelay: document.getElementById("pass-allow-relay"),
   passEnabled: document.getElementById("pass-enabled"),
   passCopyLinksBtn: document.getElementById("pass-copy-links-btn"),
+  passRotateBtn: document.getElementById("pass-rotate-btn"),
   passDeleteBtn: document.getElementById("pass-delete-btn"),
   passSaveBtn: document.getElementById("pass-save-btn"),
   toast: document.getElementById("toast")
@@ -138,6 +137,7 @@ let lastRenderedDiag = null;
 let lastRenderedUsageKey = null;
 let lastRenderedGrantsKey = null;
 let lastRenderedHasKv = null;
+let lastRenderedPreviewGrants = null;
 let lastRenderedRawText = null;
 let lastRenderedQrUri = null;
 
@@ -330,7 +330,7 @@ async function importPreferredFile(file, mode = "replace", closeModal = false) {
   applyPreferredImport(imported.text, imported.entries.length, "Imported", mode, closeModal);
 }
 
-function renderRuntime(snapshot) {
+function renderShellStatus(snapshot) {
   setVisible(dom.dirtyBadge, snapshot.dirty);
 
   const colo = snapshot.diag.result?.colo;
@@ -356,22 +356,6 @@ function renderRuntime(snapshot) {
   const alertMsg = alerts.join(" ");
   setVisible(dom.serverAlert, Boolean(alertMsg));
   dom.serverAlert.textContent = alertMsg;
-
-  dom.factHost.textContent = snapshot.server.host || "-";
-  dom.factWsPath.textContent = snapshot.server.wsPath || "/ (any)";
-
-  const envProtos = [];
-  if (snapshot.server.hasProtocolA) envProtos.push("VLESS");
-  if (snapshot.server.hasProtocolB) envProtos.push("Trojan");
-  setVisible(dom.factEnvRoot, envProtos.length > 0);
-  if (envProtos.length > 0) {
-    dom.factEnvRoot.textContent = `Env Root: ${envProtos.join(" + ")}`;
-  }
-
-  const relayCount = snapshot.server.relays.length;
-  dom.factRelays.textContent =
-    relayCount > 0 ? `Upstream: ${relayCount} ${relayCount === 1 ? "hop" : "hops"}` : "Upstream: Direct";
-  dom.factRelays.disabled = snapshot.diag.loading;
 }
 
 function renderDiag(diag) {
@@ -463,29 +447,75 @@ function renderForm(snapshot) {
 }
 
 function renderDistribution(snapshot) {
-  const serverHasA = Boolean(
-    (snapshot.server.hasProtocolA && snapshot.server.uuid) || snapshot.passPreviewOnly
-  );
-  const serverHasB = Boolean(snapshot.server.hasProtocolB && snapshot.server.token);
-  const activeMap = { A: serverHasA, B: serverHasB };
-  dom.poolPreviewBadge.textContent = snapshot.passPreviewOnly ? "Sample (Pass)" : "Root (Env)";
+  const grants = snapshot.grants.items;
+  setVisible(dom.previewPassSelect, grants.length > 0);
+  if (lastRenderedPreviewGrants !== grants) {
+    lastRenderedPreviewGrants = grants;
+    dom.previewPassSelect.replaceChildren(
+      ...grants.map((g) => {
+        const opt = document.createElement("option");
+        opt.value = g.id;
+        opt.textContent = g.enabled === false ? `${g.label || g.id} (Disabled)` : g.label || g.id;
+        return opt;
+      })
+    );
+  }
+  if (snapshot.previewGrantId && dom.previewPassSelect.value !== snapshot.previewGrantId) {
+    dom.previewPassSelect.value = snapshot.previewGrantId;
+  }
+
+  const pg = snapshot.previewGrant;
+  dom.poolPreviewBadge.textContent = pg
+    ? pg.enabled === false
+      ? `${pg.label || pg.id} (Disabled)`
+      : pg.label || pg.id
+    : snapshot.hasAnyProtocol
+      ? "Root (Env)"
+      : "No Pass";
+
+  const caps = snapshot.previewCapabilities;
+  const protoMap = { A: caps.hasA, B: caps.hasB };
   for (const opt of dom.filterProtocol.options) {
     if (opt.value === "all") continue;
-    const active = Boolean(activeMap[opt.value]);
+    const active = Boolean(protoMap[opt.value]);
+    opt.disabled = !active;
+    opt.hidden = !active;
+  }
+  const transportMap = { xhttp: caps.hasXhttp, ws: caps.hasWs };
+  for (const opt of dom.filterTransport.options) {
+    if (opt.value === "all") continue;
+    const active = Boolean(transportMap[opt.value]);
     opt.disabled = !active;
     opt.hidden = !active;
   }
   dom.filterProtocol.value = snapshot.filters.protocol;
   dom.filterTransport.value = snapshot.filters.transport;
 
+  const nowMs = Date.now();
+  const isDisabled = Boolean(pg && pg.enabled === false);
+  const isExpired = Boolean(pg && pg.expiresAt > 0 && nowMs >= pg.expiresAt);
+  const previewBlocked = isDisabled || isExpired;
+  setVisible(dom.previewPassWarning, previewBlocked);
+  dom.previewPassWarning.textContent = isDisabled
+    ? "Selected pass is disabled. Enable it or select another pass before testing."
+    : isExpired
+      ? "Selected pass is expired. Renew or select another pass before testing."
+      : "";
+
   const visibleCount = snapshot.visibleNodes.length;
   const totalCount = snapshot.compiled.nodes.length;
   dom.visibleCount.textContent = String(visibleCount);
-  dom.copyVisibleBtn.disabled = visibleCount === 0;
+  dom.copyVisibleBtn.disabled = visibleCount === 0 || previewBlocked;
   dom.nodesMeta.textContent =
     visibleCount === totalCount
       ? `${totalCount} ${totalCount === 1 ? "link" : "links"}`
       : `${visibleCount} of ${totalCount}`;
+
+  dom.rawNodesView.placeholder = snapshot.grants.loading
+    ? "Loading passes…"
+    : grants.length === 0 && !snapshot.hasAnyProtocol
+      ? "No pass available"
+      : "No matching links";
 
   if (lastRenderedRawText !== snapshot.visiblePlainText) {
     lastRenderedRawText = snapshot.visiblePlainText;
@@ -677,7 +707,9 @@ function renderPassModal(snapshot) {
   setVisible(dom.passModalError, Boolean(modal.error));
   dom.passModalError.textContent = modal.error || "";
   setVisible(dom.passCopyLinksBtn, isEdit);
-  setVisible(dom.passDeleteBtn, isEdit);
+  setVisible(dom.passRotateBtn, isEdit);
+  setVisible(dom.passDeleteBtn, isEdit && !modal.isDefault);
+  dom.passRotateBtn.disabled = snapshot.grants.saving;
   dom.passDeleteBtn.disabled = snapshot.grants.saving;
   dom.passSaveBtn.disabled = snapshot.grants.saving;
   dom.passSaveBtn.textContent = snapshot.grants.saving
@@ -707,7 +739,7 @@ function render(snapshot) {
   if (snapshot.auth !== "authenticated") return;
 
   renderUsage(snapshot);
-  renderRuntime(snapshot);
+  renderShellStatus(snapshot);
   renderDiag(snapshot.diag);
   renderForm(snapshot);
   renderDistribution(snapshot);
@@ -853,10 +885,6 @@ dom.diagBtn.addEventListener("click", async () => {
   store.dispatch({ type: "DIAG_SUCCEEDED", result: res.data });
 });
 
-dom.factRelays.addEventListener("click", () => {
-  dom.diagBtn.click();
-});
-
 dom.usageRefreshBtn.addEventListener("click", () => {
   void fetchUsage(true);
 });
@@ -950,6 +978,10 @@ for (const [field, el] of FILTER_FIELDS) {
     store.dispatch({ type: "FILTER_CHANGED", field, value: e.target.value });
   });
 }
+
+dom.previewPassSelect.addEventListener("change", (e) => {
+  store.dispatch({ type: "PREVIEW_GRANT_CHANGED", grantId: e.target.value });
+});
 
 dom.distributionForm.addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -1078,6 +1110,17 @@ dom.passCopyLinksBtn.addEventListener("click", () => {
     `Copied ${compiled.nodes.length} ${compiled.nodes.length === 1 ? "link" : "links"}`
   );
 });
+dom.passRotateBtn.addEventListener("click", () => {
+  const snap = store.getSnapshot();
+  const id = snap.passModal?.grantId;
+  if (!id || snap.grants.saving) return;
+  void submitGrantMutation(
+    { action: "upsert", grant: { id, rotateCredentials: true, rotateFeedToken: true } },
+    "Pass keys rotated",
+    false
+  );
+});
+
 dom.passDeleteBtn.addEventListener("click", () => {
   const snap = store.getSnapshot();
   const id = snap.passModal?.grantId;

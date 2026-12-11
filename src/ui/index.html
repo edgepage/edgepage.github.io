@@ -142,17 +142,6 @@
 
         <div id="server-alert" class="banner banner-danger hidden" role="alert"></div>
 
-        <div class="runtime-strip" aria-label="Runtime status">
-          <div class="row">
-            <span class="muted mono" id="fact-host">-</span>
-            <span class="runtime-sep" aria-hidden="true">·</span>
-            <span class="muted">Path <code class="mono" id="fact-wspath">-</code></span>
-            <span class="runtime-sep" aria-hidden="true">·</span>
-            <button type="button" class="runtime-link" id="fact-relays" title="Run upstream diagnostics">-</button>
-          </div>
-          <span id="fact-env-root" class="badge hidden"></span>
-        </div>
-
         <section id="diag-panel" class="tray hidden" aria-label="Edge diagnostics">
           <div class="tray-head">
             <span>Diagnostics</span>
@@ -209,6 +198,7 @@
                 <div class="field pool-preview-body">
                   <div class="toolbar">
                     <div class="row">
+                      <select id="preview-pass-select" class="hidden" aria-label="Preview pass"></select>
                       <select id="filter-protocol" aria-label="Filter by protocol">
                         <option value="all">All Protocols</option>
                         <option value="A">VLESS</option>
@@ -224,6 +214,7 @@
                       Copy (<span id="visible-count">0</span>)
                     </button>
                   </div>
+                  <div id="preview-pass-warning" class="banner banner-danger hidden" role="status"></div>
                   <textarea id="raw-nodes-view" class="raw-nodes raw-nodes-compact mono" readonly spellcheck="false"
                     placeholder="No matching links"></textarea>
                 </div>
@@ -386,6 +377,7 @@
           <button type="button" class="btn btn-secondary hidden" id="pass-copy-links-btn">Copy Direct Links</button>
 
           <div class="row modal-actions">
+            <button type="button" class="btn btn-secondary hidden" id="pass-rotate-btn">Rotate Keys</button>
             <button type="button" class="btn btn-danger hidden" id="pass-delete-btn">Delete Pass</button>
             <button type="submit" class="btn btn-primary" id="pass-save-btn">Issue Pass</button>
           </div>

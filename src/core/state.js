@@ -35,32 +35,55 @@ export function buildSaveConfig(form) {
   };
 }
 
-export function compileGrantDirectLinks(serverFacts, form, grant) {
-  if (!grant) return Object.freeze({ nodes: Object.freeze([]), plainText: "" });
-  const parsedPreferred = parsePreferredLines(form?.preferredText || "");
-  const allowedTransports = Array.isArray(grant.allowTransports) ? grant.allowTransports : null;
-  const allowedAddrs = Array.isArray(grant.allowAddresses) ? grant.allowAddresses : null;
-  const result = compileNodes(serverFacts, {
-    prefix: form?.prefix || "",
-    entries: parsedPreferred.entries,
-    enable0Rtt: true,
-    useProtocolA: Boolean(grant.hasProtocolA && grant.uuid),
-    useProtocolB: Boolean(grant.hasProtocolB && grant.token),
-    uuid: grant.uuid || "",
-    token: grant.token || "",
+function buildGrantCompileOptions(grant, baseOpts) {
+  const allowedTransports = Array.isArray(grant?.allowTransports) ? grant.allowTransports : null;
+  const allowedAddrs = Array.isArray(grant?.allowAddresses) ? grant.allowAddresses : null;
+  return {
+    ...baseOpts,
+    useProtocolA: Boolean(grant?.hasProtocolA && grant?.uuid),
+    useProtocolB: Boolean(grant?.hasProtocolB && grant?.token),
+    uuid: grant?.uuid || "",
+    token: grant?.token || "",
     useXhttp: !allowedTransports || allowedTransports.includes("post"),
     useWs: !allowedTransports || allowedTransports.includes("ws"),
     useIpv4: !allowedAddrs || allowedAddrs.includes("ipv4"),
     useIpv6: !allowedAddrs || allowedAddrs.includes("ipv6"),
     useDomain: !allowedAddrs || allowedAddrs.includes("domain")
-  });
+  };
+}
+
+export function compileGrantDirectLinks(serverFacts, form, grant) {
+  if (!grant) return Object.freeze({ nodes: Object.freeze([]), plainText: "" });
+  const parsedPreferred = parsePreferredLines(form?.preferredText || "");
+  const result = compileNodes(
+    serverFacts,
+    buildGrantCompileOptions(grant, {
+      prefix: form?.prefix || "",
+      entries: parsedPreferred.entries,
+      enable0Rtt: true
+    })
+  );
   return Object.freeze({ nodes: result.nodes, plainText: result.plainText });
+}
+
+function selectPreviewGrant(items, requestedId) {
+  if (!Array.isArray(items) || items.length === 0) return null;
+  if (requestedId) {
+    const found = items.find((g) => g.id === requestedId);
+    if (found) return found;
+  }
+  return (
+    items.find((g) => g.enabled !== false && g.isDefault) ||
+    items.find((g) => g.enabled !== false) ||
+    items[0]
+  );
 }
 
 function createPassModalState(grant = null) {
   if (!grant) {
     return Object.freeze({
       mode: "create",
+      isDefault: false,
       grantId: null,
       label: "",
       durationPreset: "30d",
@@ -84,6 +107,7 @@ function createPassModalState(grant = null) {
   const addrList = Array.isArray(grant.allowAddresses) ? grant.allowAddresses : null;
   return Object.freeze({
     mode: "edit",
+    isDefault: Boolean(grant.isDefault),
     grantId: grant.id,
     label: grant.label || "",
     durationPreset: "keep",
@@ -186,6 +210,7 @@ export function summarizeGrant(grant, nowMs) {
   }
 
   const badges = [];
+  if (grant?.isDefault) badges.push("Default");
   if (grant?.hasProtocolA) badges.push("VLESS");
   if (grant?.hasProtocolB) badges.push("Trojan");
   if (Array.isArray(grant?.allowTransports) && grant.allowTransports.length === 1) {
@@ -219,30 +244,52 @@ function deriveState(base) {
   const serverHasA = Boolean(base.server.hasProtocolA && base.server.uuid);
   const serverHasB = Boolean(base.server.hasProtocolB && base.server.token);
   const hasAnyProtocol = serverHasA || serverHasB;
-  const passPreviewOnly = !hasAnyProtocol && base.server.hasKv !== false;
-  const previewHasA = serverHasA || passPreviewOnly;
 
-  const compiled = compileNodes(base.server, {
-    ...poolOpts,
-    uuid: serverHasA ? undefined : passPreviewOnly ? "PASS_UUID" : undefined,
-    useProtocolA: previewHasA,
-    useProtocolB: serverHasB,
-    useXhttp: true,
-    useWs: true,
-    useIpv4: true,
-    useIpv6: true,
-    useDomain: true
-  });
+  const previewGrant = selectPreviewGrant(base.grants.items, base.previewGrantId);
+  let previewHasA = false;
+  let previewHasB = false;
+  let previewHasXhttp = true;
+  let previewHasWs = true;
+  let compiled;
+
+  if (previewGrant) {
+    const opts = buildGrantCompileOptions(previewGrant, poolOpts);
+    previewHasA = opts.useProtocolA;
+    previewHasB = opts.useProtocolB;
+    previewHasXhttp = opts.useXhttp;
+    previewHasWs = opts.useWs;
+    compiled = compileNodes(base.server, opts);
+  } else if (hasAnyProtocol) {
+    previewHasA = serverHasA;
+    previewHasB = serverHasB;
+    compiled = compileNodes(base.server, {
+      ...poolOpts,
+      useProtocolA: serverHasA,
+      useProtocolB: serverHasB,
+      useXhttp: true,
+      useWs: true,
+      useIpv4: true,
+      useIpv6: true,
+      useDomain: true
+    });
+  } else {
+    compiled = Object.freeze({ nodes: Object.freeze([]), plainText: "" });
+  }
 
   const protoFilter =
     (base.filters.protocol === "A" && !previewHasA) ||
-    (base.filters.protocol === "B" && !serverHasB)
+    (base.filters.protocol === "B" && !previewHasB)
       ? "all"
       : base.filters.protocol;
+  const transportFilter =
+    (base.filters.transport === "xhttp" && !previewHasXhttp) ||
+    (base.filters.transport === "ws" && !previewHasWs)
+      ? "all"
+      : base.filters.transport;
   const filters =
-    protoFilter === base.filters.protocol
+    protoFilter === base.filters.protocol && transportFilter === base.filters.transport
       ? base.filters
-      : Object.freeze({ ...base.filters, protocol: protoFilter });
+      : Object.freeze({ protocol: protoFilter, transport: transportFilter });
 
   const allFilters = filters.protocol === "all" && filters.transport === "all";
   const visibleNodes = allFilters ? compiled.nodes : filterNodes(compiled.nodes, filters);
@@ -282,7 +329,14 @@ function deriveState(base) {
     visiblePlainText,
     dirty,
     hasAnyProtocol,
-    passPreviewOnly,
+    previewGrantId: previewGrant ? previewGrant.id : null,
+    previewGrant,
+    previewCapabilities: Object.freeze({
+      hasA: previewHasA,
+      hasB: previewHasB,
+      hasXhttp: previewHasXhttp,
+      hasWs: previewHasWs
+    }),
     payloadLimits,
     payloadTooLarge,
     canSave,
@@ -321,6 +375,7 @@ export function createInitialState({ isStandalonePages = false, origin = "" } = 
     diag: Object.freeze({ loading: false, result: null, error: null }),
     usage: Object.freeze({ loading: false, data: null, error: null, updatedAt: null }),
     grants: Object.freeze({ loading: false, saving: false, items: Object.freeze([]), error: null }),
+    previewGrantId: null,
     qrTarget: null,
     endpointsModalOpen: false,
     passModal: null,
@@ -371,7 +426,8 @@ export function reduceState(state, command) {
         passModal: null,
         diag: Object.freeze({ loading: false, result: null, error: null }),
         usage: Object.freeze({ loading: false, data: null, error: null, updatedAt: null }),
-        grants: Object.freeze({ loading: false, saving: false, items: Object.freeze([]), error: null })
+        grants: Object.freeze({ loading: false, saving: false, items: Object.freeze([]), error: null }),
+        previewGrantId: null
       });
 
     case "CONFIG_LOADED": {
@@ -551,6 +607,12 @@ export function reduceState(state, command) {
           loading: false,
           error: command.error || "Failed to load access passes"
         })
+      });
+
+    case "PREVIEW_GRANT_CHANGED":
+      return deriveState({
+        ...state,
+        previewGrantId: command.grantId || null
       });
 
     case "PASS_MODAL_OPENED":
