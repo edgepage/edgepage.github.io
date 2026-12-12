@@ -511,14 +511,17 @@ test("buildGrantUpsertPayload, summarizeGrant, and pass modal state transitions 
   assert.equal(store.getSnapshot().hasPublishedTemplate, false);
   assert.ok(store.getSnapshot().compiledTemplate.includes("__CRED_A__"));
 
-  // Open create modal, customize fields, and validate payload
+  // Open create modal, inspect 64/16 defaults, customize fields, and validate payload
   store.dispatch({ type: "PASS_MODAL_OPENED", grant: null });
+  assert.equal(store.getSnapshot().passModal.maxPostConcurrent, "64");
+  assert.equal(store.getSnapshot().passModal.maxWsConcurrent, "16");
   store.dispatch({ type: "PASS_MODAL_FIELD_CHANGED", field: "label", value: "Alice" });
   store.dispatch({ type: "PASS_MODAL_FIELD_CHANGED", field: "durationPreset", value: "custom" });
   store.dispatch({ type: "PASS_MODAL_FIELD_CHANGED", field: "customDays", value: "90" });
   store.dispatch({ type: "PASS_MODAL_FIELD_CHANGED", field: "useIpv6", value: false });
   store.dispatch({ type: "PASS_MODAL_FIELD_CHANGED", field: "allowRelay", value: false });
-  store.dispatch({ type: "PASS_MODAL_FIELD_CHANGED", field: "maxConcurrent", value: "3" });
+  store.dispatch({ type: "PASS_MODAL_FIELD_CHANGED", field: "maxPostConcurrent", value: "32" });
+  store.dispatch({ type: "PASS_MODAL_FIELD_CHANGED", field: "maxWsConcurrent", value: "8" });
 
   const built = buildGrantUpsertPayload(store.getSnapshot().passModal);
   assert.equal(built.ok, true);
@@ -530,7 +533,8 @@ test("buildGrantUpsertPayload, summarizeGrant, and pass modal state transitions 
       allowRelay: false,
       allowTransports: ["post"],
       allowAddresses: ["ipv4", "domain"],
-      maxConcurrent: 3,
+      maxPostConcurrent: 32,
+      maxWsConcurrent: 8,
       useProtocolA: true,
       useProtocolB: false,
       ttlSeconds: 90 * 86400
@@ -550,7 +554,8 @@ test("buildGrantUpsertPayload, summarizeGrant, and pass modal state transitions 
     allowRelay: false,
     allowTransports: ["post"],
     allowAddresses: ["ipv4", "domain"],
-    maxConcurrent: 3,
+    maxPostConcurrent: 32,
+    maxWsConcurrent: 8,
     hasProtocolA: true,
     hasProtocolB: false,
     feedToken: "feed_abc"
@@ -569,7 +574,9 @@ test("buildGrantUpsertPayload, summarizeGrant, and pass modal state transitions 
   assert.equal(activeSummary.statusTier, "ok");
   assert.equal(activeSummary.statusLabel, "Active");
   assert.equal(activeSummary.expiryLabel, "3d left");
-  assert.deepEqual(activeSummary.badges, ["VLESS", "XHTTP only", "IPv4 · Domain", "Direct only", "Max 3"]);
+  assert.deepEqual(activeSummary.badges, ["VLESS", "XHTTP only", "IPv4 · Domain", "Direct only", "XHTTP ≤ 32"]);
+  const bothTransportSummary = summarizeGrant({ ...existingGrant, allowTransports: null }, nowMs);
+  assert.deepEqual(bothTransportSummary.badges, ["VLESS", "IPv4 · Domain", "Direct only", "XHTTP ≤ 32", "WS ≤ 8"]);
 
   const expiredSummary = summarizeGrant(existingGrant, 1_800_000_000_000);
   assert.equal(expiredSummary.statusTier, "err");

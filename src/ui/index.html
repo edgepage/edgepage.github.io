@@ -354,18 +354,23 @@
             </div>
           </div>
 
-          <div class="form-grid">
-            <div class="field">
-              <label for="pass-transport">Allowed Transport</label>
-              <select id="pass-transport">
-                <option value="post">XHTTP only</option>
-                <option value="ws">WebSocket only</option>
-                <option value="all">XHTTP &amp; WebSocket</option>
-              </select>
+          <div class="field">
+            <label for="pass-transport">Allowed Transport</label>
+            <select id="pass-transport">
+              <option value="post">XHTTP only</option>
+              <option value="ws">WebSocket only</option>
+              <option value="all">XHTTP &amp; WebSocket</option>
+            </select>
+          </div>
+
+          <div id="pass-conc-row" class="form-grid is-single">
+            <div id="pass-post-conc-field" class="field">
+              <label for="pass-max-post-conc">XHTTP Max Conc (0 = ∞)</label>
+              <input type="number" id="pass-max-post-conc" min="0" max="1000" value="64">
             </div>
-            <div class="field">
-              <label for="pass-max-conc">Max Concurrent (0 = ∞)</label>
-              <input type="number" id="pass-max-conc" min="0" max="1000" value="0">
+            <div id="pass-ws-conc-field" class="field hidden">
+              <label for="pass-max-ws-conc">WS Max Conc (0 = ∞)</label>
+              <input type="number" id="pass-max-ws-conc" min="0" max="1000" value="16">
             </div>
           </div>
 

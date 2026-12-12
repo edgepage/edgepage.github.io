@@ -95,7 +95,8 @@ function createPassModalState(grant = null) {
       useDomain: true,
       transportMode: "post",
       allowRelay: true,
-      maxConcurrent: "0",
+      maxPostConcurrent: "64",
+      maxWsConcurrent: "16",
       enabled: true,
       error: null
     });
@@ -119,10 +120,19 @@ function createPassModalState(grant = null) {
     useDomain: !addrList || addrList.includes("domain"),
     transportMode,
     allowRelay: grant.allowRelay !== false,
-    maxConcurrent: String(grant.maxConcurrent || 0),
+    maxPostConcurrent: String(grant.maxPostConcurrent || 0),
+    maxWsConcurrent: String(grant.maxWsConcurrent || 0),
     enabled: grant.enabled !== false,
     error: null
   });
+}
+
+function parseMaxConcInput(rawValue, label) {
+  const n = Number(rawValue);
+  if (!Number.isFinite(n) || n < 0 || n > 1000) {
+    return { ok: false, error: `${label} max concurrent must be 0–1000.` };
+  }
+  return { ok: true, value: Math.floor(n) };
 }
 
 export function buildGrantUpsertPayload(modal) {
@@ -134,10 +144,10 @@ export function buildGrantUpsertPayload(modal) {
     return { ok: false, error: "Select at least one address type." };
   }
 
-  const maxConc = Number(modal.maxConcurrent);
-  if (!Number.isFinite(maxConc) || maxConc < 0 || maxConc > 1000) {
-    return { ok: false, error: "Max concurrent must be 0–1000." };
-  }
+  const postConc = parseMaxConcInput(modal.maxPostConcurrent, "XHTTP");
+  if (!postConc.ok) return postConc;
+  const wsConc = parseMaxConcInput(modal.maxWsConcurrent, "WS");
+  if (!wsConc.ok) return wsConc;
 
   let ttlSeconds;
   if (modal.durationPreset !== "keep") {
@@ -174,7 +184,8 @@ export function buildGrantUpsertPayload(modal) {
     allowRelay: Boolean(modal.allowRelay),
     allowTransports,
     allowAddresses,
-    maxConcurrent: Math.floor(maxConc),
+    maxPostConcurrent: postConc.value,
+    maxWsConcurrent: wsConc.value,
     useProtocolA: Boolean(modal.useProtocolA),
     useProtocolB: Boolean(modal.useProtocolB),
     ...(ttlSeconds !== undefined ? { ttlSeconds } : {})
@@ -221,7 +232,13 @@ export function summarizeGrant(grant, nowMs) {
     badges.push(grant.allowAddresses.map((k) => names[k] || k).join(" · "));
   }
   if (grant?.allowRelay === false) badges.push("Direct only");
-  if (grant?.maxConcurrent > 0) badges.push(`Max ${grant.maxConcurrent}`);
+  const transports = Array.isArray(grant?.allowTransports) ? grant.allowTransports : null;
+  if ((!transports || transports.includes("post")) && grant?.maxPostConcurrent > 0) {
+    badges.push(`XHTTP ≤ ${grant.maxPostConcurrent}`);
+  }
+  if ((!transports || transports.includes("ws")) && grant?.maxWsConcurrent > 0) {
+    badges.push(`WS ≤ ${grant.maxWsConcurrent}`);
+  }
 
   return Object.freeze({
     statusTier,

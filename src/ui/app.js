@@ -110,7 +110,11 @@ const dom = {
   passAddrIpv6: document.getElementById("pass-addr-ipv6"),
   passAddrDomain: document.getElementById("pass-addr-domain"),
   passTransport: document.getElementById("pass-transport"),
-  passMaxConc: document.getElementById("pass-max-conc"),
+  passConcRow: document.getElementById("pass-conc-row"),
+  passPostConcField: document.getElementById("pass-post-conc-field"),
+  passMaxPostConc: document.getElementById("pass-max-post-conc"),
+  passWsConcField: document.getElementById("pass-ws-conc-field"),
+  passMaxWsConc: document.getElementById("pass-max-ws-conc"),
   passAllowRelay: document.getElementById("pass-allow-relay"),
   passEnabled: document.getElementById("pass-enabled"),
   passCopyLinksBtn: document.getElementById("pass-copy-links-btn"),
@@ -700,7 +704,13 @@ function renderPassModal(snapshot) {
   if (dom.passTransport.value !== modal.transportMode) {
     dom.passTransport.value = modal.transportMode;
   }
-  syncInput(dom.passMaxConc, modal.maxConcurrent);
+  const showPostConc = modal.transportMode !== "ws";
+  const showWsConc = modal.transportMode !== "post";
+  dom.passConcRow.classList.toggle("is-single", !(showPostConc && showWsConc));
+  setVisible(dom.passPostConcField, showPostConc);
+  setVisible(dom.passWsConcField, showWsConc);
+  syncInput(dom.passMaxPostConc, modal.maxPostConcurrent);
+  syncInput(dom.passMaxWsConc, modal.maxWsConcurrent);
   dom.passAllowRelay.checked = modal.allowRelay;
   dom.passEnabled.checked = modal.enabled;
 
@@ -1074,7 +1084,8 @@ for (const [field, el, prop] of [
   ["useIpv6", dom.passAddrIpv6, "checked"],
   ["useDomain", dom.passAddrDomain, "checked"],
   ["transportMode", dom.passTransport, "value"],
-  ["maxConcurrent", dom.passMaxConc, "value"],
+  ["maxPostConcurrent", dom.passMaxPostConc, "value"],
+  ["maxWsConcurrent", dom.passMaxWsConc, "value"],
   ["allowRelay", dom.passAllowRelay, "checked"],
   ["enabled", dom.passEnabled, "checked"]
 ]) {
