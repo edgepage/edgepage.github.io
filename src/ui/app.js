@@ -569,21 +569,21 @@ function renderSourcesList(snapshot) {
       nameEl.className = "pass-label";
       nameEl.textContent = source.name || source.id;
 
-      const kindBadge = document.createElement("span");
-      kindBadge.className = "badge";
+      const kindEl = document.createElement("span");
+      kindEl.className = "muted";
       const hostHint = source.kind === "remote" ? formatSourceHost(source.url) : "";
-      kindBadge.textContent = source.kind === "remote" ? (hostHint ? `Remote · ${hostHint}` : "Remote") : "Local";
+      kindEl.textContent = source.kind === "remote" ? (hostHint ? `Remote · ${hostHint}` : "Remote") : "Local";
 
-      titleLine.append(chip, nameEl, kindBadge);
-      if (source.prefix) {
-        const prefixBadge = document.createElement("span");
-        prefixBadge.className = "badge";
-        prefixBadge.textContent = `${source.prefix}-`;
-        titleLine.append(prefixBadge);
-      }
+      titleLine.append(chip, nameEl, kindEl);
 
       const metaLine = document.createElement("div");
       metaLine.className = "pass-meta-line";
+      if (source.prefix) {
+        const prefixBadge = document.createElement("span");
+        prefixBadge.className = "badge";
+        prefixBadge.textContent = `Prefix: ${source.prefix}`;
+        metaLine.append(prefixBadge);
+      }
       const countBadge = document.createElement("span");
       countBadge.className = "badge";
       if (!source.enabled) {
