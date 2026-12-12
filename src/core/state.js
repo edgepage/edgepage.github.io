@@ -4,6 +4,8 @@ import { summarizeUsage } from "./usage.js";
 
 export const MAX_CONFIG_JSON_BYTES = 131072;
 export const MAX_FEED_PAYLOAD_BYTES = 524288;
+const MAX_SOURCES = 32;
+const SOURCE_ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
 
 export const PASS_DURATION_SECONDS = Object.freeze({
   "7d": 7 * 86400,
@@ -16,28 +18,162 @@ const TEXT_ENCODER = new TextEncoder();
 
 const DEFAULT_FORM = Object.freeze({
   prefix: "",
-  preferredText: ""
+  sources: Object.freeze([])
 });
 
-const FORM_KEYS = Object.keys(DEFAULT_FORM);
+export function isValidRemoteSourceUrl(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return false;
+  try {
+    const u = new URL(raw.trim());
+    return u.protocol === "https:" || u.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+export function normalizeSourceItem(raw, fallbackIdx = 0) {
+  if (!raw || typeof raw !== "object") return null;
+  const rawId = typeof raw.id === "string" ? raw.id.trim() : "";
+  const id = SOURCE_ID_RE.test(rawId) ? rawId : `src_${fallbackIdx + 1}`;
+  const kind = raw.kind === "remote" ? "remote" : "local";
+  const rawName = typeof raw.name === "string" ? raw.name.trim().slice(0, 48) : "";
+  const name = rawName || (kind === "remote" ? `Remote ${fallbackIdx + 1}` : `Local ${fallbackIdx + 1}`);
+  const url = kind === "remote" && typeof raw.url === "string" ? raw.url.trim() : "";
+  const prefix = typeof raw.prefix === "string" ? raw.prefix.trim().slice(0, 24) : "";
+  const rawText = typeof raw.rawText === "string" ? raw.rawText : "";
+  const updatedAtRaw = Number(raw.updatedAt || 0);
+  const updatedAt = Number.isFinite(updatedAtRaw) && updatedAtRaw > 0 ? Math.floor(updatedAtRaw) : 0;
+
+  return Object.freeze({
+    id,
+    name,
+    kind,
+    url,
+    enabled: raw.enabled !== false,
+    prefix,
+    rawText,
+    updatedAt
+  });
+}
+
+function normalizeSourceList(rawList) {
+  if (!Array.isArray(rawList)) return Object.freeze([]);
+  const out = [];
+  const seenIds = new Set();
+  for (let i = 0; i < rawList.length && out.length < MAX_SOURCES; i++) {
+    const item = normalizeSourceItem(rawList[i], i);
+    if (!item || seenIds.has(item.id)) continue;
+    seenIds.add(item.id);
+    out.push(item);
+  }
+  return Object.freeze(out);
+}
+
+function nextUniqueSourceId(sources) {
+  const used = new Set((sources || []).map((s) => s.id));
+  let idx = 1;
+  while (used.has(`src_${idx}`)) idx++;
+  return `src_${idx}`;
+}
+
+function sourcesEqual(listA, listB) {
+  if (listA === listB) return true;
+  if (listA.length !== listB.length) return false;
+  for (let i = 0; i < listA.length; i++) {
+    const x = listA[i];
+    const y = listB[i];
+    if (
+      x.id !== y.id ||
+      x.name !== y.name ||
+      x.kind !== y.kind ||
+      x.url !== y.url ||
+      x.enabled !== y.enabled ||
+      x.prefix !== y.prefix ||
+      x.rawText !== y.rawText
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 function formsEqual(a, b) {
-  return FORM_KEYS.every((k) => a[k] === b[k]);
+  return a.prefix === b.prefix && sourcesEqual(a.sources, b.sources);
+}
+
+export function mergeSourcesPool(sources) {
+  const list = Array.isArray(sources) ? sources : [];
+  const seenEndpoints = new Set();
+  const entries = [];
+  const enabledErrors = [];
+  const statsById = {};
+  let duplicateCount = 0;
+
+  for (const src of list) {
+    const parsed = parsePreferredLines(src.rawText);
+    let activeCount = 0;
+    let srcDuplicates = 0;
+
+    if (src.enabled) {
+      for (const err of parsed.errors) {
+        enabledErrors.push(Object.freeze({ sourceId: src.id, sourceName: src.name, ...err }));
+      }
+      for (const entry of parsed.entries) {
+        const key = `${entry.host.toLowerCase()}:${entry.port}`;
+        if (seenEndpoints.has(key)) {
+          srcDuplicates++;
+          duplicateCount++;
+          continue;
+        }
+        seenEndpoints.add(key);
+        activeCount++;
+        entries.push(
+          Object.freeze({
+            ...entry,
+            sourceId: src.id,
+            sourcePrefix: src.prefix
+          })
+        );
+      }
+    }
+
+    statsById[src.id] = Object.freeze({
+      id: src.id,
+      validCount: parsed.entries.length,
+      activeCount,
+      duplicateCount: srcDuplicates,
+      errors: parsed.errors
+    });
+  }
+
+  return Object.freeze({
+    entries: Object.freeze(entries),
+    errors: Object.freeze(enabledErrors),
+    duplicateCount,
+    statsById: Object.freeze(statsById)
+  });
 }
 
 export function buildSaveConfig(form) {
   return {
     nodePrefix: form.prefix.trim(),
-    preferredIps: form.preferredText
-      .split(/\r?\n/)
-      .map((s) => s.trim())
-      .filter(Boolean)
+    sources: form.sources.map((s) => ({
+      id: s.id,
+      name: s.name,
+      kind: s.kind,
+      ...(s.kind === "remote" && s.url ? { url: s.url } : {}),
+      enabled: s.enabled,
+      ...(s.prefix ? { prefix: s.prefix } : {}),
+      rawText: s.rawText,
+      ...(s.updatedAt > 0 ? { updatedAt: s.updatedAt } : {})
+    }))
   };
 }
 
 function buildGrantCompileOptions(grant, baseOpts) {
   const allowedTransports = Array.isArray(grant?.allowTransports) ? grant.allowTransports : null;
   const allowedAddrs = Array.isArray(grant?.allowAddresses) ? grant.allowAddresses : null;
+  const allowedSources = Array.isArray(grant?.allowSources) ? grant.allowSources : null;
   return {
     ...baseOpts,
     useProtocolA: Boolean(grant?.hasProtocolA && grant?.uuid),
@@ -48,18 +184,19 @@ function buildGrantCompileOptions(grant, baseOpts) {
     useWs: !allowedTransports || allowedTransports.includes("ws"),
     useIpv4: !allowedAddrs || allowedAddrs.includes("ipv4"),
     useIpv6: !allowedAddrs || allowedAddrs.includes("ipv6"),
-    useDomain: !allowedAddrs || allowedAddrs.includes("domain")
+    useDomain: !allowedAddrs || allowedAddrs.includes("domain"),
+    allowedSources
   };
 }
 
 export function compileGrantDirectLinks(serverFacts, form, grant) {
   if (!grant) return Object.freeze({ nodes: Object.freeze([]), plainText: "" });
-  const parsedPreferred = parsePreferredLines(form?.preferredText || "");
+  const mergedPool = mergeSourcesPool(form?.sources || []);
   const result = compileNodes(
     serverFacts,
     buildGrantCompileOptions(grant, {
       prefix: form?.prefix || "",
-      entries: parsedPreferred.entries,
+      entries: mergedPool.entries,
       enable0Rtt: true
     })
   );
@@ -93,6 +230,8 @@ function createPassModalState(grant = null) {
       useIpv4: true,
       useIpv6: true,
       useDomain: true,
+      allowAllSources: true,
+      allowSources: Object.freeze([]),
       transportMode: "post",
       allowRelay: true,
       maxPostConcurrent: "64",
@@ -106,6 +245,7 @@ function createPassModalState(grant = null) {
       ? grant.allowTransports[0]
       : "all";
   const addrList = Array.isArray(grant.allowAddresses) ? grant.allowAddresses : null;
+  const sourceList = Array.isArray(grant.allowSources) ? grant.allowSources : null;
   return Object.freeze({
     mode: "edit",
     isDefault: Boolean(grant.isDefault),
@@ -118,11 +258,45 @@ function createPassModalState(grant = null) {
     useIpv4: !addrList || addrList.includes("ipv4"),
     useIpv6: !addrList || addrList.includes("ipv6"),
     useDomain: !addrList || addrList.includes("domain"),
+    allowAllSources: !sourceList,
+    allowSources: Object.freeze(sourceList ? [...sourceList] : []),
     transportMode,
     allowRelay: grant.allowRelay !== false,
     maxPostConcurrent: String(grant.maxPostConcurrent || 0),
     maxWsConcurrent: String(grant.maxWsConcurrent || 0),
     enabled: grant.enabled !== false,
+    error: null
+  });
+}
+
+function createSourceModalState(source = null, defaultKind = "local") {
+  if (!source) {
+    const kind = defaultKind === "remote" ? "remote" : "local";
+    return Object.freeze({
+      mode: "create",
+      id: null,
+      kind,
+      name: "",
+      url: "",
+      prefix: "",
+      rawText: "",
+      enabled: true,
+      updatedAt: 0,
+      fetching: false,
+      error: null
+    });
+  }
+  return Object.freeze({
+    mode: "edit",
+    id: source.id,
+    kind: source.kind,
+    name: source.name || "",
+    url: source.url || "",
+    prefix: source.prefix || "",
+    rawText: source.rawText || "",
+    enabled: source.enabled !== false,
+    updatedAt: source.updatedAt || 0,
+    fetching: false,
     error: null
   });
 }
@@ -142,6 +316,9 @@ export function buildGrantUpsertPayload(modal) {
   }
   if (!modal.useIpv4 && !modal.useIpv6 && !modal.useDomain) {
     return { ok: false, error: "Select at least one address type." };
+  }
+  if (!modal.allowAllSources && (!Array.isArray(modal.allowSources) || modal.allowSources.length === 0)) {
+    return { ok: false, error: "Select at least one endpoint source." };
   }
 
   const postConc = parseMaxConcInput(modal.maxPostConcurrent, "XHTTP");
@@ -176,6 +353,7 @@ export function buildGrantUpsertPayload(modal) {
   if (modal.useIpv6) selectedAddrs.push("ipv6");
   if (modal.useDomain) selectedAddrs.push("domain");
   const allowAddresses = selectedAddrs.length === 3 ? null : selectedAddrs;
+  const allowSources = modal.allowAllSources ? null : [...modal.allowSources];
 
   const grant = {
     ...(modal.mode === "edit" && modal.grantId ? { id: modal.grantId } : {}),
@@ -184,6 +362,7 @@ export function buildGrantUpsertPayload(modal) {
     allowRelay: Boolean(modal.allowRelay),
     allowTransports,
     allowAddresses,
+    allowSources,
     maxPostConcurrent: postConc.value,
     maxWsConcurrent: wsConc.value,
     useProtocolA: Boolean(modal.useProtocolA),
@@ -194,7 +373,7 @@ export function buildGrantUpsertPayload(modal) {
   return { ok: true, body: { action: "upsert", grant } };
 }
 
-export function summarizeGrant(grant, nowMs) {
+export function summarizeGrant(grant, nowMs, sources = []) {
   const expiresAt = Number(grant?.expiresAt || 0);
   const enabled = grant?.enabled !== false;
   const expired = expiresAt > 0 && nowMs >= expiresAt;
@@ -231,6 +410,11 @@ export function summarizeGrant(grant, nowMs) {
     const names = { ipv4: "IPv4", ipv6: "IPv6", domain: "Domain" };
     badges.push(grant.allowAddresses.map((k) => names[k] || k).join(" · "));
   }
+  if (Array.isArray(grant?.allowSources) && grant.allowSources.length > 0) {
+    const nameMap = new Map((Array.isArray(sources) ? sources : []).map((s) => [s.id, s.name]));
+    const labels = grant.allowSources.map((id) => nameMap.get(id) || id);
+    badges.push(labels.length <= 2 ? `Src: ${labels.join(", ")}` : `${labels.length} sources`);
+  }
   if (grant?.allowRelay === false) badges.push("Direct only");
   const transports = Array.isArray(grant?.allowTransports) ? grant.allowTransports : null;
   if ((!transports || transports.includes("post")) && grant?.maxPostConcurrent > 0) {
@@ -249,10 +433,10 @@ export function summarizeGrant(grant, nowMs) {
 }
 
 function deriveState(base) {
-  const parsedPreferred = parsePreferredLines(base.form.preferredText);
+  const mergedPool = mergeSourcesPool(base.form.sources);
   const poolOpts = {
     prefix: base.form.prefix,
-    entries: parsedPreferred.entries,
+    entries: mergedPool.entries,
     enable0Rtt: true
   };
 
@@ -331,7 +515,7 @@ function deriveState(base) {
   const canSave =
     !base.saving &&
     base.server.hasKv !== false &&
-    parsedPreferred.errors.length === 0 &&
+    mergedPool.errors.length === 0 &&
     compiledTemplate.length > 0 &&
     !payloadTooLarge;
   const usageSummary = summarizeUsage(base.usage.data, base.usage.updatedAt ?? 0);
@@ -339,7 +523,7 @@ function deriveState(base) {
   return Object.freeze({
     ...base,
     filters,
-    parsedPreferred,
+    mergedPool,
     compiled,
     compiledTemplate,
     visibleNodes,
@@ -394,7 +578,9 @@ export function createInitialState({ isStandalonePages = false, origin = "" } = 
     grants: Object.freeze({ loading: false, saving: false, items: Object.freeze([]), error: null }),
     previewGrantId: null,
     qrTarget: null,
-    endpointsModalOpen: false,
+    sourceModal: null,
+    syncingSourceIds: Object.freeze({}),
+    sourceSyncErrors: Object.freeze({}),
     passModal: null,
     toast: null
   });
@@ -439,7 +625,9 @@ export function reduceState(state, command) {
         hasPublishedTemplate: false,
         configError: null,
         qrTarget: null,
-        endpointsModalOpen: false,
+        sourceModal: null,
+        syncingSourceIds: Object.freeze({}),
+        sourceSyncErrors: Object.freeze({}),
         passModal: null,
         diag: Object.freeze({ loading: false, result: null, error: null }),
         usage: Object.freeze({ loading: false, data: null, error: null, updatedAt: null }),
@@ -463,10 +651,26 @@ export function reduceState(state, command) {
       });
 
       const rawCfg = command.config;
+      let loadedSources = Object.freeze([]);
+      if (rawCfg) {
+        if (Array.isArray(rawCfg.sources)) {
+          loadedSources = normalizeSourceList(rawCfg.sources);
+        } else if (Array.isArray(rawCfg.preferredIps) && rawCfg.preferredIps.length > 0) {
+          loadedSources = Object.freeze([
+            normalizeSourceItem({
+              id: "src_default",
+              name: "Default Local",
+              kind: "local",
+              enabled: true,
+              rawText: rawCfg.preferredIps.join("\n")
+            })
+          ]);
+        }
+      }
       const loadedForm = rawCfg
         ? Object.freeze({
             prefix: typeof rawCfg.nodePrefix === "string" ? rawCfg.nodePrefix : "",
-            preferredText: Array.isArray(rawCfg.preferredIps) ? rawCfg.preferredIps.join("\n") : ""
+            sources: loadedSources
           })
         : state.savedForm;
 
@@ -587,17 +791,218 @@ export function reduceState(state, command) {
         qrTarget: command.target ? Object.freeze({ label: command.target.label, uri: command.target.uri }) : null
       });
 
-    case "ENDPOINTS_MODAL_OPENED":
+    case "SOURCE_MODAL_OPENED":
       return deriveState({
         ...state,
-        endpointsModalOpen: true
+        sourceModal: createSourceModalState(command.source || null, command.defaultKind || "local")
       });
 
-    case "ENDPOINTS_MODAL_CLOSED":
+    case "SOURCE_MODAL_FIELD_CHANGED":
+      if (!state.sourceModal) return state;
       return deriveState({
         ...state,
-        endpointsModalOpen: false
+        sourceModal: Object.freeze({
+          ...state.sourceModal,
+          [command.field]: command.value,
+          error: null
+        })
       });
+
+    case "SOURCE_MODAL_FETCH_STARTED":
+      if (!state.sourceModal) return state;
+      return deriveState({
+        ...state,
+        sourceModal: Object.freeze({
+          ...state.sourceModal,
+          fetching: true,
+          error: null
+        })
+      });
+
+    case "SOURCE_MODAL_FETCH_SUCCEEDED":
+      if (!state.sourceModal) return state;
+      return deriveState({
+        ...state,
+        sourceModal: Object.freeze({
+          ...state.sourceModal,
+          fetching: false,
+          url: command.url || state.sourceModal.url,
+          rawText: command.text,
+          updatedAt: command.nowMs || Date.now(),
+          error: null
+        })
+      });
+
+    case "SOURCE_MODAL_FETCH_FAILED":
+      if (!state.sourceModal) return state;
+      return deriveState({
+        ...state,
+        sourceModal: Object.freeze({
+          ...state.sourceModal,
+          fetching: false,
+          error: command.error || "Failed to fetch remote source"
+        })
+      });
+
+    case "SOURCE_MODAL_SAVED": {
+      const m = state.sourceModal;
+      if (!m) return state;
+      const name = String(m.name || "").trim().slice(0, 48);
+      if (!name) {
+        return deriveState({
+          ...state,
+          sourceModal: Object.freeze({ ...m, error: "Source name is required." })
+        });
+      }
+      if (m.kind === "remote" && !isValidRemoteSourceUrl(m.url)) {
+        return deriveState({
+          ...state,
+          sourceModal: Object.freeze({ ...m, error: "Enter a valid http/https remote URL." })
+        });
+      }
+      const parsed = parsePreferredLines(m.rawText);
+      if (parsed.errors.length > 0) {
+        const firstErr = parsed.errors[0];
+        return deriveState({
+          ...state,
+          sourceModal: Object.freeze({
+            ...m,
+            error: `Line ${firstErr.line} (${firstErr.raw}): ${firstErr.reason}`
+          })
+        });
+      }
+      const id = m.mode === "edit" && m.id ? m.id : nextUniqueSourceId(state.form.sources);
+      if (m.mode === "create" && state.form.sources.length >= MAX_SOURCES) {
+        return deriveState({
+          ...state,
+          sourceModal: Object.freeze({ ...m, error: `Maximum ${MAX_SOURCES} sources supported.` })
+        });
+      }
+      const nextItem = normalizeSourceItem({
+        id,
+        name,
+        kind: m.kind,
+        url: m.kind === "remote" ? m.url : "",
+        enabled: m.enabled,
+        prefix: m.prefix,
+        rawText: m.rawText,
+        updatedAt: m.updatedAt || command.nowMs || 0
+      });
+      const nextSources =
+        m.mode === "edit"
+          ? state.form.sources.map((s) => (s.id === id ? nextItem : s))
+          : [...state.form.sources, nextItem];
+      const nextErrors = { ...state.sourceSyncErrors };
+      delete nextErrors[id];
+      return deriveState({
+        ...state,
+        form: Object.freeze({
+          ...state.form,
+          sources: Object.freeze(nextSources)
+        }),
+        sourceSyncErrors: Object.freeze(nextErrors),
+        sourceModal: null,
+        saveError: null
+      });
+    }
+
+    case "SOURCE_MODAL_CLOSED":
+      return deriveState({
+        ...state,
+        sourceModal: null
+      });
+
+    case "SOURCE_TOGGLED":
+      return deriveState({
+        ...state,
+        form: Object.freeze({
+          ...state.form,
+          sources: Object.freeze(
+            state.form.sources.map((s) => (s.id === command.sourceId ? Object.freeze({ ...s, enabled: !s.enabled }) : s))
+          )
+        }),
+        saveError: null
+      });
+
+    case "SOURCE_MOVED": {
+      const idx = state.form.sources.findIndex((s) => s.id === command.sourceId);
+      const nextIdx = idx + (command.delta < 0 ? -1 : 1);
+      if (idx < 0 || nextIdx < 0 || nextIdx >= state.form.sources.length) return state;
+      const copy = [...state.form.sources];
+      [copy[idx], copy[nextIdx]] = [copy[nextIdx], copy[idx]];
+      return deriveState({
+        ...state,
+        form: Object.freeze({
+          ...state.form,
+          sources: Object.freeze(copy)
+        }),
+        saveError: null
+      });
+    }
+
+    case "SOURCE_DELETED": {
+      const nextSources = state.form.sources.filter((s) => s.id !== command.sourceId);
+      const nextErrors = { ...state.sourceSyncErrors };
+      delete nextErrors[command.sourceId];
+      return deriveState({
+        ...state,
+        form: Object.freeze({
+          ...state.form,
+          sources: Object.freeze(nextSources)
+        }),
+        sourceSyncErrors: Object.freeze(nextErrors),
+        sourceModal: state.sourceModal?.id === command.sourceId ? null : state.sourceModal,
+        saveError: null
+      });
+    }
+
+    case "SOURCE_SYNC_STARTED":
+      return deriveState({
+        ...state,
+        syncingSourceIds: Object.freeze({ ...state.syncingSourceIds, [command.sourceId]: true }),
+        sourceSyncErrors: Object.freeze({ ...state.sourceSyncErrors, [command.sourceId]: null })
+      });
+
+    case "SOURCE_SYNC_SUCCEEDED": {
+      const nextSyncing = { ...state.syncingSourceIds };
+      delete nextSyncing[command.sourceId];
+      const nextErrors = { ...state.sourceSyncErrors };
+      delete nextErrors[command.sourceId];
+      return deriveState({
+        ...state,
+        syncingSourceIds: Object.freeze(nextSyncing),
+        sourceSyncErrors: Object.freeze(nextErrors),
+        form: Object.freeze({
+          ...state.form,
+          sources: Object.freeze(
+            state.form.sources.map((s) =>
+              s.id === command.sourceId
+                ? Object.freeze({
+                    ...s,
+                    url: command.url || s.url,
+                    rawText: command.rawText,
+                    updatedAt: command.nowMs || Date.now()
+                  })
+                : s
+            )
+          )
+        }),
+        saveError: null
+      });
+    }
+
+    case "SOURCE_SYNC_FAILED": {
+      const nextSyncing = { ...state.syncingSourceIds };
+      delete nextSyncing[command.sourceId];
+      return deriveState({
+        ...state,
+        syncingSourceIds: Object.freeze(nextSyncing),
+        sourceSyncErrors: Object.freeze({
+          ...state.sourceSyncErrors,
+          [command.sourceId]: command.error || "Sync failed"
+        })
+      });
+    }
 
     case "GRANTS_LOAD_STARTED":
       return deriveState({

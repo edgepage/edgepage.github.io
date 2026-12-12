@@ -23,6 +23,7 @@ import {
   createInitialState,
   createStore,
   MAX_FEED_PAYLOAD_BYTES,
+  mergeSourcesPool,
   summarizeGrant
 } from "../src/core/state.js";
 import { summarizeUsage } from "../src/core/usage.js";
@@ -309,6 +310,8 @@ test("store state transitions are pure, immutable, and derive dirty/canSave flag
   assert.equal(snap.configLoaded, true);
   assert.equal(snap.dirty, false);
   assert.equal(snap.canSave, true);
+  assert.equal(snap.form.sources.length, 1);
+  assert.equal(snap.form.sources[0].id, "src_default");
   assert.equal(snap.compiled.nodes.length, 2);
 
   snap = store.dispatch({
@@ -319,15 +322,15 @@ test("store state transitions are pure, immutable, and derive dirty/canSave flag
   assert.equal(snap.dirty, true);
   assert.equal(snap.canSave, true);
 
-  snap = store.dispatch({ type: "FORM_FIELD_CHANGED", field: "preferredText", value: "bad:port" });
-  assert.equal(snap.parsedPreferred.errors.length, 1);
-  assert.equal(snap.canSave, false);
+  snap = store.dispatch({ type: "SOURCE_MODAL_OPENED", source: snap.form.sources[0] });
+  assert.equal(snap.sourceModal.mode, "edit");
+  store.dispatch({ type: "SOURCE_MODAL_FIELD_CHANGED", field: "rawText", value: "bad:port" });
+  snap = store.dispatch({ type: "SOURCE_MODAL_SAVED", nowMs: 1_000 });
+  assert.ok(snap.sourceModal?.error);
+  assert.equal(snap.form.sources[0].rawText, "104.16.1.1#HK");
 
-  assert.equal(snap.endpointsModalOpen, false);
-  snap = store.dispatch({ type: "ENDPOINTS_MODAL_OPENED" });
-  assert.equal(snap.endpointsModalOpen, true);
   snap = store.dispatch({ type: "LOGOUT_SUCCEEDED" });
-  assert.equal(snap.endpointsModalOpen, false);
+  assert.equal(snap.sourceModal, null);
 });
 
 test("store derives visiblePlainText for filters and enforces backend template limits", () => {
@@ -357,16 +360,19 @@ test("store derives visiblePlainText for filters and enforces backend template l
   assert.equal(snap.visiblePlainText.includes("vless://"), false);
 
   const manyLines = Array.from({ length: 1000 }, (_, i) => `104.16.${Math.floor(i / 250)}.${(i % 250) + 1}#Node${i}`).join("\n");
-  snap = store.dispatch({ type: "FORM_FIELD_CHANGED", field: "preferredText", value: manyLines });
+  store.dispatch({ type: "SOURCE_MODAL_OPENED", source: snap.form.sources[0] });
+  store.dispatch({ type: "SOURCE_MODAL_FIELD_CHANGED", field: "rawText", value: manyLines });
+  snap = store.dispatch({ type: "SOURCE_MODAL_SAVED", nowMs: 2_000 });
   assert.equal(snap.compiled.nodes.length, 4000);
   assert.ok(snap.payloadLimits.templateBytes > MAX_FEED_PAYLOAD_BYTES);
   assert.equal(snap.payloadTooLarge, true);
   assert.equal(snap.canSave, false);
 
   const cfg = buildSaveConfig(snap.form);
-  assert.equal(cfg.preferredIps.length, 1000);
+  assert.equal(cfg.sources.length, 1);
+  assert.equal(cfg.sources[0].rawText.split("\n").length, 1000);
   assert.equal(cfg.nodePrefix, "ER");
-  assert.equal("useIpv6" in cfg, false);
+  assert.equal("preferredIps" in cfg, false);
 });
 
 test("compileGrantDirectLinks scopes nodes to grant rules and Pool Preview reflects root env", () => {
@@ -481,23 +487,24 @@ test("summarizeUsage and store usage transitions compute quota percentages, tier
   assert.equal(snap.usageSummary.remaining, 98500);
 });
 
-test("compileFeedTemplate compiles address-tagged neutral placeholders across protocols and transports", () => {
+test("compileFeedTemplate compiles source-tagged neutral placeholders across protocols and transports", () => {
   const tpl = compileFeedTemplate(
     { host: "edge.example", wsPath: "/relay", hasProtocolA: true, hasProtocolB: false },
     {
       prefix: "ER",
       entries: [
-        { host: "104.16.1.1", port: 443, isIPv6: false, kind: "ipv4", remark: "SJC" },
+        { host: "104.16.1.1", port: 443, isIPv6: false, kind: "ipv4", remark: "SJC", sourceId: "src_1", sourcePrefix: "VIP" },
         { host: "edge.example", port: 443, isIPv6: false, kind: "domain", remark: "DOM" }
       ]
     }
   );
   const lines = tpl.split("\n");
   assert.equal(lines.length, 8);
-  assert.ok(lines[0].startsWith("A:post:v4|vless://__CRED_A__@104.16.1.1:443"));
-  assert.ok(lines[1].startsWith("A:ws:v4|vless://__CRED_A__@104.16.1.1:443"));
-  assert.ok(lines[2].startsWith("B:post:v4|trojan://__CRED_B__@104.16.1.1:443"));
-  assert.ok(lines[3].startsWith("B:ws:v4|trojan://__CRED_B__@104.16.1.1:443"));
+  assert.ok(lines[0].startsWith("A:post:v4:src_1|vless://__CRED_A__@104.16.1.1:443"));
+  assert.ok(lines[0].includes("#ER-VIP-SJC-VLESS-XHTTP"));
+  assert.ok(lines[1].startsWith("A:ws:v4:src_1|vless://__CRED_A__@104.16.1.1:443"));
+  assert.ok(lines[2].startsWith("B:post:v4:src_1|trojan://__CRED_B__@104.16.1.1:443"));
+  assert.ok(lines[3].startsWith("B:ws:v4:src_1|trojan://__CRED_B__@104.16.1.1:443"));
   assert.ok(lines[4].startsWith("A:post:dom|vless://__CRED_A__@edge.example:443"));
 });
 
@@ -533,6 +540,7 @@ test("buildGrantUpsertPayload, summarizeGrant, and pass modal state transitions 
       allowRelay: false,
       allowTransports: ["post"],
       allowAddresses: ["ipv4", "domain"],
+      allowSources: null,
       maxPostConcurrent: 32,
       maxWsConcurrent: 8,
       useProtocolA: true,
@@ -672,4 +680,133 @@ test("state compiles Pool Preview using real active passes without PASS_UUID and
     "VLESS",
     "Trojan"
   ]);
+});
+
+test("multi-source pool enforces priority dedup, remote sync transitions, and per-pass allowSources", () => {
+  const merged = mergeSourcesPool([
+    {
+      id: "src_1",
+      name: "Primary",
+      kind: "local",
+      enabled: true,
+      prefix: "VIP",
+      rawText: "104.16.1.1#HK-1\n104.16.2.2#SG"
+    },
+    {
+      id: "src_2",
+      name: "Backup",
+      kind: "remote",
+      url: "https://example.com/ips.txt",
+      enabled: true,
+      prefix: "BAK",
+      rawText: "104.16.1.1#Dup-HK\n172.64.1.1#US"
+    },
+    {
+      id: "src_3",
+      name: "Disabled",
+      kind: "local",
+      enabled: false,
+      prefix: "OFF",
+      rawText: "1.1.1.1#OFF"
+    }
+  ]);
+
+  assert.equal(merged.duplicateCount, 1);
+  assert.equal(merged.entries.length, 3);
+  assert.equal(merged.entries[0].sourceId, "src_1");
+  assert.equal(merged.entries[0].remark, "HK-1");
+  assert.equal(merged.entries[2].sourceId, "src_2");
+  assert.equal(merged.statsById.src_2.activeCount, 1);
+  assert.equal(merged.statsById.src_2.duplicateCount, 1);
+  assert.equal(merged.statsById.src_3.activeCount, 0);
+  assert.equal(merged.statsById.src_3.validCount, 1);
+
+  const store = createStore(createInitialState({ origin: "https://edge.example" }));
+  store.dispatch({
+    type: "CONFIG_LOADED",
+    server: { host: "edge.example", hasProtocolA: true, uuid: "11111111-2222-4333-8444-555555555555", hasKv: true },
+    config: {
+      nodePrefix: "ER",
+      sources: [
+        { id: "src_vip", name: "VIP", kind: "local", enabled: true, prefix: "VIP", rawText: "104.16.1.1#HK" },
+        {
+          id: "src_pub",
+          name: "Public",
+          kind: "remote",
+          url: "https://example.com/list.txt",
+          enabled: true,
+          prefix: "",
+          rawText: "172.64.1.1#US"
+        }
+      ]
+    }
+  });
+
+  // Remote modal create & fetch + sync transitions
+  let snap = store.dispatch({ type: "SOURCE_MODAL_OPENED", source: null, defaultKind: "remote" });
+  store.dispatch({ type: "SOURCE_MODAL_FIELD_CHANGED", field: "name", value: "CDN" });
+  store.dispatch({ type: "SOURCE_MODAL_FIELD_CHANGED", field: "url", value: "https://cdn.example/ips.csv" });
+  store.dispatch({ type: "SOURCE_MODAL_FETCH_STARTED" });
+  assert.equal(store.getSnapshot().sourceModal.fetching, true);
+  store.dispatch({
+    type: "SOURCE_MODAL_FETCH_SUCCEEDED",
+    text: "104.20.5.1#JP",
+    url: "https://cdn.example/ips.csv",
+    nowMs: 12_345
+  });
+  snap = store.dispatch({ type: "SOURCE_MODAL_SAVED", nowMs: 12_345 });
+  assert.equal(snap.form.sources.length, 3);
+  const cdnId = snap.form.sources[2].id;
+
+  // Move CDN up, sync it, toggle it, delete it
+  snap = store.dispatch({ type: "SOURCE_MOVED", sourceId: cdnId, delta: -1 });
+  assert.equal(snap.form.sources[1].id, cdnId);
+  store.dispatch({ type: "SOURCE_SYNC_STARTED", sourceId: cdnId });
+  assert.equal(store.getSnapshot().syncingSourceIds[cdnId], true);
+  snap = store.dispatch({
+    type: "SOURCE_SYNC_SUCCEEDED",
+    sourceId: cdnId,
+    rawText: "104.20.5.2#JP-2",
+    url: "https://cdn.example/ips.csv",
+    nowMs: 20_000
+  });
+  assert.equal(snap.syncingSourceIds[cdnId], undefined);
+  snap = store.dispatch({ type: "SOURCE_TOGGLED", sourceId: cdnId });
+  assert.equal(snap.form.sources[1].enabled, false);
+  snap = store.dispatch({ type: "SOURCE_DELETED", sourceId: cdnId });
+  assert.equal(snap.form.sources.length, 2);
+
+  // Per-pass allowSources payload, summary badges, and compiled direct links scoping
+  store.dispatch({ type: "PASS_MODAL_OPENED", grant: null });
+  store.dispatch({ type: "PASS_MODAL_FIELD_CHANGED", field: "label", value: "VIP User" });
+  store.dispatch({ type: "PASS_MODAL_FIELD_CHANGED", field: "allowAllSources", value: false });
+  assert.equal(buildGrantUpsertPayload(store.getSnapshot().passModal).ok, false);
+  store.dispatch({ type: "PASS_MODAL_FIELD_CHANGED", field: "allowSources", value: ["src_vip"] });
+  const built = buildGrantUpsertPayload(store.getSnapshot().passModal);
+  assert.equal(built.ok, true);
+  assert.deepEqual(built.body.grant.allowSources, ["src_vip"]);
+
+  const vipGrant = {
+    id: "g_vip",
+    label: "VIP User",
+    enabled: true,
+    expiresAt: 0,
+    allowRelay: false,
+    allowTransports: ["post"],
+    allowAddresses: null,
+    allowSources: ["src_vip"],
+    hasProtocolA: true,
+    hasProtocolB: false,
+    uuid: "33333333-4444-4555-8666-777777777777",
+    feedToken: "feed-vip"
+  };
+
+  const summary = summarizeGrant(vipGrant, 1_700_000_000_000, snap.form.sources);
+  assert.ok(summary.badges.includes("Src: VIP"));
+
+  const vipLinks = compileGrantDirectLinks(snap.server, snap.form, vipGrant);
+  assert.equal(vipLinks.nodes.length, 1);
+  assert.ok(vipLinks.plainText.includes("@104.16.1.1:443"));
+  assert.ok(vipLinks.plainText.includes("#ER-VIP-HK"));
+  assert.equal(vipLinks.plainText.includes("172.64.1.1"), false);
 });

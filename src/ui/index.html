@@ -156,22 +156,30 @@
         <div class="workspace">
           <section class="tray" aria-label="Endpoint Pool">
             <div class="tray-head">
-              <span>Endpoint Pool</span>
-              <button type="button" class="btn btn-secondary btn-xs" id="endpoints-tool-btn">Import / Generate</button>
+              <div class="row">
+                <span>Endpoint Pool</span>
+                <span id="pool-sources-meta" class="badge">0 sources</span>
+              </div>
+              <div class="row">
+                <button type="button" class="btn btn-secondary btn-xs hidden" id="sync-all-sources-btn">Sync All</button>
+                <button type="button" class="btn btn-secondary btn-xs" id="add-local-source-btn">+ Local</button>
+                <button type="button" class="btn btn-secondary btn-xs" id="add-remote-source-btn">+ Remote</button>
+              </div>
             </div>
             <div class="tray-body pad stack">
               <form id="distribution-form" class="stack">
                 <div class="field">
-                  <label for="cfg-prefix">Label Prefix</label>
+                  <label for="cfg-prefix">Global Label Prefix</label>
                   <input type="text" id="cfg-prefix" placeholder="Optional, e.g. ER">
                 </div>
 
                 <div class="field">
-                  <label for="cfg-preferred">Custom Endpoints</label>
-                  <textarea id="cfg-preferred" rows="6" spellcheck="false"
-                    placeholder="104.16.1.1#HK&#10;[2606:4700::1]:8443#V6"></textarea>
+                  <span class="label">Endpoint Sources</span>
+                  <div class="sources-box">
+                    <ul id="sources-list" class="kv-list"></ul>
+                  </div>
                   <p class="field-hint">
-                    One per line: <code>host[:port]#label</code> or <code>[IPv6]:port#label</code>. Leave blank to use the Worker host.
+                    Top sources take priority when deduplicating matching <code>IP:Port</code>. Leave empty to use the Worker host.
                   </p>
                   <ul id="preferred-errors" class="error-list hidden" role="alert"></ul>
                 </div>
@@ -266,40 +274,67 @@
     </div>
   </div>
 
-  <div id="endpoints-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="endpoints-modal-title">
+  <div id="source-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="source-modal-title">
     <div class="tray modal-tray modal-wide">
       <div class="tray-head">
-        <strong id="endpoints-modal-title" class="truncate">Endpoints Tool</strong>
-        <button type="button" class="btn btn-secondary btn-sm" id="endpoints-close-btn">Close</button>
+        <strong id="source-modal-title" class="truncate">Add Endpoint Source</strong>
+        <button type="button" class="btn btn-secondary btn-sm" id="source-close-btn">Close</button>
       </div>
-      <div class="tray-body pad stack">
-        <div class="field">
-          <span class="label">Apply Mode</span>
-          <div class="checks">
-            <label class="check"><input type="radio" name="endpoints-apply-mode" id="ep-mode-replace" value="replace" checked> Replace current</label>
-            <label class="check"><input type="radio" name="endpoints-apply-mode" id="ep-mode-append" value="append"> Append &amp; deduplicate</label>
+      <div class="tray-body pad">
+        <form id="source-form" class="stack">
+          <div id="source-modal-error" class="banner banner-danger hidden" role="alert"></div>
+
+          <div class="form-grid">
+            <div class="field">
+              <label for="source-name">Source Name</label>
+              <input type="text" id="source-name" maxlength="48" placeholder="e.g. HK Local">
+            </div>
+            <div class="field">
+              <label for="source-kind">Type</label>
+              <select id="source-kind">
+                <option value="local">Local List</option>
+                <option value="remote">Remote URL</option>
+              </select>
+            </div>
           </div>
-        </div>
 
-        <div class="divider"></div>
+          <div class="field">
+            <label for="source-prefix">Source Prefix (Optional)</label>
+            <input type="text" id="source-prefix" maxlength="24" placeholder="e.g. HK or R1">
+          </div>
 
-        <div class="field">
-          <label for="ep-import-file">Import File (CSV / TXT)</label>
-          <input type="file" id="ep-import-file" accept=".csv,.txt,text/csv,text/plain">
-          <p class="field-hint">
-            Supports <code>CloudflareST result.csv</code> (auto-extracts IP &amp; colo tags) or plain endpoint lists.
-          </p>
-        </div>
+          <div id="source-url-field" class="field hidden">
+            <label for="source-url">Remote URL (CSV / TXT)</label>
+            <div class="source-url-row">
+              <input type="url" id="source-url" placeholder="https://example.com/ips.csv">
+              <button type="button" class="btn btn-secondary btn-sm" id="source-fetch-btn">Fetch</button>
+            </div>
+          </div>
 
-        <div class="divider"></div>
+          <div class="field">
+            <div class="row row-between">
+              <label for="source-raw-text">Endpoints</label>
+              <label class="check"><input type="checkbox" id="source-append-mode"> Append import</label>
+            </div>
+            <textarea id="source-raw-text" rows="6" spellcheck="false"
+              placeholder="104.16.1.1#HK&#10;[2606:4700::1]:8443#V6"></textarea>
+            <p class="field-hint">
+              Supports <code>host[:port]#label</code>, CSV/TXT paste or drag-drop. Remote sources sync normalized lines here.
+            </p>
+          </div>
 
-        <div class="field">
-          <span class="label">Sample Pool (Zero-Probe)</span>
-          <p class="field-hint">
-            Generates a diverse pool across high-yield Cloudflare IPv4/IPv6 segments plus Worker host fallback.
-          </p>
-          <button type="button" class="btn btn-secondary" id="ep-generate-btn">Generate Sample Pool</button>
-        </div>
+          <div class="row row-between">
+            <input type="file" id="source-import-file" accept=".csv,.txt,text/csv,text/plain">
+            <button type="button" class="btn btn-secondary btn-sm" id="source-generate-btn">Generate Sample</button>
+          </div>
+
+          <label class="check"><input type="checkbox" id="source-enabled"> Enabled</label>
+
+          <div class="row modal-actions">
+            <button type="button" class="btn btn-danger hidden" id="source-delete-btn">Delete Source</button>
+            <button type="submit" class="btn btn-primary" id="source-save-btn">Save Source</button>
+          </div>
+        </form>
       </div>
     </div>
   </div>
@@ -352,6 +387,15 @@
               <label class="check"><input type="checkbox" id="pass-addr-ipv6"> IPv6</label>
               <label class="check"><input type="checkbox" id="pass-addr-domain"> Domain</label>
             </div>
+          </div>
+
+          <div class="field">
+            <div class="row row-between">
+              <span class="label">Endpoint Sources</span>
+              <label class="check"><input type="checkbox" id="pass-all-sources"> All sources (auto)</label>
+            </div>
+            <div id="pass-sources-list" class="checks hidden"></div>
+            <p id="pass-sources-hint" class="field-hint hidden">No custom sources configured yet (uses Worker host).</p>
           </div>
 
           <div class="field">

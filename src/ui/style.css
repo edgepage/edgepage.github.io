@@ -753,6 +753,27 @@ textarea {
   max-width: 440px;
 }
 
+.sources-box {
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.source-url-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.source-url-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.row-between {
+  justify-content: space-between;
+}
+
 .qr-box {
   width: 240px;
   height: 240px;

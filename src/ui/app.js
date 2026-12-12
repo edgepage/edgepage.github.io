@@ -7,6 +7,7 @@ import {
   compileGrantDirectLinks,
   createInitialState,
   createStore,
+  isValidRemoteSourceUrl,
   summarizeGrant
 } from "../core/state.js";
 
@@ -44,7 +45,11 @@ const dom = {
   diagList: document.getElementById("diag-list"),
   distributionForm: document.getElementById("distribution-form"),
   cfgPrefix: document.getElementById("cfg-prefix"),
-  cfgPreferred: document.getElementById("cfg-preferred"),
+  poolSourcesMeta: document.getElementById("pool-sources-meta"),
+  syncAllSourcesBtn: document.getElementById("sync-all-sources-btn"),
+  addLocalSourceBtn: document.getElementById("add-local-source-btn"),
+  addRemoteSourceBtn: document.getElementById("add-remote-source-btn"),
+  sourcesList: document.getElementById("sources-list"),
   preferredErrors: document.getElementById("preferred-errors"),
   payloadError: document.getElementById("payload-error"),
   saveError: document.getElementById("save-error"),
@@ -81,12 +86,24 @@ const dom = {
   qrSvgHost: document.getElementById("qr-svg-host"),
   qrUriInput: document.getElementById("qr-uri-input"),
   qrCloseBtn: document.getElementById("qr-close-btn"),
-  endpointsToolBtn: document.getElementById("endpoints-tool-btn"),
-  endpointsModal: document.getElementById("endpoints-modal"),
-  endpointsCloseBtn: document.getElementById("endpoints-close-btn"),
-  epModeAppend: document.getElementById("ep-mode-append"),
-  epImportFile: document.getElementById("ep-import-file"),
-  epGenerateBtn: document.getElementById("ep-generate-btn"),
+  sourceModal: document.getElementById("source-modal"),
+  sourceModalTitle: document.getElementById("source-modal-title"),
+  sourceCloseBtn: document.getElementById("source-close-btn"),
+  sourceForm: document.getElementById("source-form"),
+  sourceModalError: document.getElementById("source-modal-error"),
+  sourceName: document.getElementById("source-name"),
+  sourceKind: document.getElementById("source-kind"),
+  sourcePrefix: document.getElementById("source-prefix"),
+  sourceUrlField: document.getElementById("source-url-field"),
+  sourceUrl: document.getElementById("source-url"),
+  sourceFetchBtn: document.getElementById("source-fetch-btn"),
+  sourceAppendMode: document.getElementById("source-append-mode"),
+  sourceRawText: document.getElementById("source-raw-text"),
+  sourceImportFile: document.getElementById("source-import-file"),
+  sourceGenerateBtn: document.getElementById("source-generate-btn"),
+  sourceEnabled: document.getElementById("source-enabled"),
+  sourceDeleteBtn: document.getElementById("source-delete-btn"),
+  sourceSaveBtn: document.getElementById("source-save-btn"),
   passesPanel: document.getElementById("passes-panel"),
   passesCount: document.getElementById("passes-count"),
   issuePassBtn: document.getElementById("issue-pass-btn"),
@@ -109,6 +126,9 @@ const dom = {
   passAddrIpv4: document.getElementById("pass-addr-ipv4"),
   passAddrIpv6: document.getElementById("pass-addr-ipv6"),
   passAddrDomain: document.getElementById("pass-addr-domain"),
+  passAllSources: document.getElementById("pass-all-sources"),
+  passSourcesList: document.getElementById("pass-sources-list"),
+  passSourcesHint: document.getElementById("pass-sources-hint"),
   passTransport: document.getElementById("pass-transport"),
   passConcRow: document.getElementById("pass-conc-row"),
   passPostConcField: document.getElementById("pass-post-conc-field"),
@@ -125,8 +145,7 @@ const dom = {
 };
 
 const TEXT_FIELDS = [
-  ["prefix", dom.cfgPrefix],
-  ["preferredText", dom.cfgPreferred]
+  ["prefix", dom.cfgPrefix]
 ];
 
 const FILTER_FIELDS = [
@@ -139,8 +158,11 @@ let toastTimer = null;
 let inputTimer = null;
 let lastRenderedDiag = null;
 let lastRenderedUsageKey = null;
+let lastRenderedSourcesTuple = null;
 let lastRenderedGrantsKey = null;
+let lastRenderedGrantsSources = null;
 let lastRenderedHasKv = null;
+let lastRenderedPassSourcesSig = null;
 let lastRenderedPreviewGrants = null;
 let lastRenderedRawText = null;
 let lastRenderedQrUri = null;
@@ -283,34 +305,128 @@ function scheduleTextInputFlush() {
   }, INPUT_DEBOUNCE_MS);
 }
 
-function applyPreferredText(nextText) {
-  if (inputTimer !== null) {
-    clearTimeout(inputTimer);
-    inputTimer = null;
-  }
-  if (dom.cfgPreferred.value !== nextText) {
-    dom.cfgPreferred.value = nextText;
-  }
-  store.dispatch({ type: "FORM_FIELD_CHANGED", field: "preferredText", value: nextText });
+function formatFetchError(res) {
+  if (res.networkError) return "Network error fetching source";
+  const code = res.data?.error;
+  if (code === "invalid_source_url") return "Enter a valid http/https URL";
+  if (code === "blocked_source_host") return "Blocked private or internal host";
+  if (code === "source_too_large") return "Remote source exceeds 256 KiB limit";
+  if (code === "too_many_redirects") return "Too many redirects from remote URL";
+  if (code === "fetch_timeout") return "Remote source request timed out";
+  if (code === "fetch_failed") return `Remote server returned HTTP ${res.status || "error"}`;
+  return code || `Fetch failed (HTTP ${res.status})`;
 }
 
-function applyPreferredImport(incomingText, count, verb, mode = "replace", closeModal = false) {
+async function fetchNormalizedRemoteSource(rawUrl) {
+  const url = String(rawUrl || "").trim();
+  if (!isValidRemoteSourceUrl(url)) {
+    return { ok: false, error: "Enter a valid http/https URL" };
+  }
+  const res = await requestJson("/fetch-source", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ url })
+  });
+  if (!res.ok || typeof res.data?.text !== "string") {
+    return { ok: false, error: formatFetchError(res) };
+  }
+  const imported = importPreferredText(res.data.text);
+  if (imported.entries.length === 0) {
+    return { ok: false, error: "No valid endpoints found at remote URL" };
+  }
+  return {
+    ok: true,
+    url: res.data.url || url,
+    rawText: imported.text,
+    count: imported.entries.length
+  };
+}
+
+async function fetchIntoSourceModal() {
+  const modal = store.getSnapshot().sourceModal;
+  if (!modal || modal.fetching) return;
+  const rawUrl = dom.sourceUrl.value.trim();
+  store.dispatch({ type: "SOURCE_MODAL_FIELD_CHANGED", field: "url", value: dom.sourceUrl.value });
+  if (!isValidRemoteSourceUrl(rawUrl)) {
+    store.dispatch({ type: "SOURCE_MODAL_FETCH_FAILED", error: "Enter a valid http/https remote URL." });
+    return;
+  }
+  store.dispatch({ type: "SOURCE_MODAL_FETCH_STARTED" });
+  const result = await fetchNormalizedRemoteSource(rawUrl);
+  if (!result.ok) {
+    store.dispatch({ type: "SOURCE_MODAL_FETCH_FAILED", error: result.error });
+    return;
+  }
+  const latest = store.getSnapshot().sourceModal;
+  if (!latest) return;
+  const mode = dom.sourceAppendMode.checked ? "append" : "replace";
+  const merged = mergePreferredTexts(latest.rawText, result.rawText, mode);
+  store.dispatch({
+    type: "SOURCE_MODAL_FETCH_SUCCEEDED",
+    text: merged.text,
+    url: result.url,
+    nowMs: Date.now()
+  });
+  const suffix = mode === "append" ? ` (+${merged.addedCount} new)` : "";
+  notify(`Fetched ${result.count} ${result.count === 1 ? "endpoint" : "endpoints"}${suffix}`);
+}
+
+async function syncSource(source, silent = false) {
+  store.dispatch({ type: "SOURCE_SYNC_STARTED", sourceId: source.id });
+  const result = await fetchNormalizedRemoteSource(source.url);
+  if (!result.ok) {
+    store.dispatch({ type: "SOURCE_SYNC_FAILED", sourceId: source.id, error: result.error });
+    if (!silent) notify(`${source.name}: ${result.error}`);
+    return false;
+  }
+  store.dispatch({
+    type: "SOURCE_SYNC_SUCCEEDED",
+    sourceId: source.id,
+    rawText: result.rawText,
+    url: result.url,
+    nowMs: Date.now()
+  });
+  if (!silent) notify(`Synced ${result.count} ${result.count === 1 ? "endpoint" : "endpoints"} for ${source.name}`);
+  return true;
+}
+
+async function syncAllRemoteSources() {
   const snap = store.getSnapshot();
-  const merged = mergePreferredTexts(snap.form.preferredText, incomingText, mode);
+  const remoteSources = snap.form.sources.filter(
+    (s) => s.kind === "remote" && s.url && !snap.syncingSourceIds[s.id]
+  );
+  if (remoteSources.length === 0) return;
+  const results = await Promise.all(remoteSources.map((s) => syncSource(s, true)));
+  const okCount = results.filter(Boolean).length;
+  notify(
+    okCount === remoteSources.length
+      ? `Synced ${okCount} remote ${okCount === 1 ? "source" : "sources"}`
+      : `Synced ${okCount}/${remoteSources.length} remote sources`
+  );
+}
+
+function applySourceRawText(nextText) {
+  if (dom.sourceRawText.value !== nextText) {
+    dom.sourceRawText.value = nextText;
+  }
+  store.dispatch({ type: "SOURCE_MODAL_FIELD_CHANGED", field: "rawText", value: nextText });
+}
+
+function applySourceImport(incomingText, count, verb, mode = "replace") {
+  const modal = store.getSnapshot().sourceModal;
+  if (!modal) return;
+  const merged = mergePreferredTexts(modal.rawText, incomingText, mode);
   if (mode === "append" && merged.addedCount === 0) {
     notify("All endpoints already present");
     return;
   }
-  applyPreferredText(merged.text);
-  if (closeModal) {
-    store.dispatch({ type: "ENDPOINTS_MODAL_CLOSED" });
-  }
+  applySourceRawText(merged.text);
   const appliedCount = mode === "append" ? merged.addedCount : count;
   const label = appliedCount === 1 ? "endpoint" : "endpoints";
   notify(`${mode === "append" ? "Appended" : verb} ${appliedCount} ${label}`);
 }
 
-async function importPreferredFile(file, mode = "replace", closeModal = false) {
+async function importSourceFile(file, mode = "replace") {
   if (file.size > MAX_IMPORT_FILE_BYTES) {
     notify("File too large (max 1 MiB)");
     return;
@@ -331,7 +447,7 @@ async function importPreferredFile(file, mode = "replace", closeModal = false) {
     notify("No valid endpoints found in file");
     return;
   }
-  applyPreferredImport(imported.text, imported.entries.length, "Imported", mode, closeModal);
+  applySourceImport(imported.text, imported.entries.length, "Imported", mode);
 }
 
 function renderShellStatus(snapshot) {
@@ -411,17 +527,198 @@ function renderDiag(diag) {
   );
 }
 
+function formatSourceHost(rawUrl) {
+  try {
+    return new URL(rawUrl).host;
+  } catch {
+    return "";
+  }
+}
+
+function renderSourcesList(snapshot) {
+  const sources = snapshot.form.sources;
+  const activeCount = snapshot.mergedPool.entries.length;
+  dom.poolSourcesMeta.textContent = `${sources.length} ${sources.length === 1 ? "source" : "sources"} · ${activeCount} active`;
+
+  const hasRemote = sources.some((s) => s.kind === "remote" && s.url);
+  setVisible(dom.syncAllSourcesBtn, hasRemote);
+  const anySyncing = sources.some((s) => Boolean(snapshot.syncingSourceIds[s.id]));
+  dom.syncAllSourcesBtn.disabled = anySyncing;
+  dom.syncAllSourcesBtn.textContent = anySyncing ? "Syncing…" : "Sync All";
+
+  const prev = lastRenderedSourcesTuple;
+  if (
+    prev &&
+    prev[0] === sources &&
+    prev[1] === snapshot.mergedPool.statsById &&
+    prev[2] === snapshot.syncingSourceIds &&
+    prev[3] === snapshot.sourceSyncErrors
+  ) {
+    return;
+  }
+  lastRenderedSourcesTuple = [
+    sources,
+    snapshot.mergedPool.statsById,
+    snapshot.syncingSourceIds,
+    snapshot.sourceSyncErrors
+  ];
+
+  if (sources.length === 0) {
+    const empty = document.createElement("li");
+    empty.className = "kv-row muted";
+    empty.textContent = "No endpoint sources configured (using Worker host)";
+    dom.sourcesList.replaceChildren(empty);
+    return;
+  }
+
+  dom.sourcesList.replaceChildren(
+    ...sources.map((source, idx) => {
+      const stats = snapshot.mergedPool.statsById[source.id] || {
+        validCount: 0,
+        activeCount: 0,
+        duplicateCount: 0,
+        errors: []
+      };
+      const isSyncing = Boolean(snapshot.syncingSourceIds[source.id]);
+      const syncErr = snapshot.sourceSyncErrors[source.id];
+
+      const li = document.createElement("li");
+      li.className = "pass-row";
+
+      const main = document.createElement("div");
+      main.className = "pass-main";
+
+      const titleLine = document.createElement("div");
+      titleLine.className = "pass-title-line";
+      const chip = document.createElement("span");
+      chip.className = source.enabled ? "status-chip is-ok" : "status-chip";
+      chip.textContent = source.enabled ? "On" : "Off";
+
+      const nameEl = document.createElement("span");
+      nameEl.className = "pass-label";
+      nameEl.textContent = source.name || source.id;
+
+      const kindBadge = document.createElement("span");
+      kindBadge.className = "badge";
+      const hostHint = source.kind === "remote" ? formatSourceHost(source.url) : "";
+      kindBadge.textContent = source.kind === "remote" ? (hostHint ? `Remote · ${hostHint}` : "Remote") : "Local";
+
+      titleLine.append(chip, nameEl, kindBadge);
+      if (source.prefix) {
+        const prefixBadge = document.createElement("span");
+        prefixBadge.className = "badge";
+        prefixBadge.textContent = `${source.prefix}-`;
+        titleLine.append(prefixBadge);
+      }
+
+      const metaLine = document.createElement("div");
+      metaLine.className = "pass-meta-line";
+      const countBadge = document.createElement("span");
+      countBadge.className = "badge";
+      if (!source.enabled) {
+        countBadge.textContent = `${stats.validCount} paused`;
+      } else if (stats.duplicateCount > 0) {
+        countBadge.textContent = `${stats.activeCount} active · ${stats.duplicateCount} dup`;
+      } else {
+        countBadge.textContent = `${stats.activeCount} ${stats.activeCount === 1 ? "endpoint" : "endpoints"}`;
+      }
+      metaLine.append(countBadge);
+
+      if (stats.errors.length > 0) {
+        const errBadge = document.createElement("span");
+        errBadge.className = "badge badge-warn";
+        errBadge.textContent = `${stats.errors.length} ${stats.errors.length === 1 ? "error" : "errors"}`;
+        metaLine.append(errBadge);
+      }
+      if (syncErr) {
+        const syncBadge = document.createElement("span");
+        syncBadge.className = "badge badge-warn";
+        syncBadge.textContent = syncErr;
+        metaLine.append(syncBadge);
+      } else if (source.kind === "remote" && source.updatedAt) {
+        const timeEl = document.createElement("span");
+        timeEl.className = "muted";
+        timeEl.textContent = `Synced ${new Date(source.updatedAt).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit"
+        })}`;
+        metaLine.append(timeEl);
+      }
+
+      main.append(titleLine, metaLine);
+
+      const actions = document.createElement("div");
+      actions.className = "pass-actions";
+
+      const upBtn = document.createElement("button");
+      upBtn.type = "button";
+      upBtn.className = "btn btn-secondary btn-xs";
+      upBtn.textContent = "↑";
+      upBtn.title = "Move up (higher dedup priority)";
+      upBtn.disabled = idx === 0;
+      upBtn.addEventListener("click", () => {
+        store.dispatch({ type: "SOURCE_MOVED", sourceId: source.id, delta: -1 });
+      });
+
+      const downBtn = document.createElement("button");
+      downBtn.type = "button";
+      downBtn.className = "btn btn-secondary btn-xs";
+      downBtn.textContent = "↓";
+      downBtn.title = "Move down (lower dedup priority)";
+      downBtn.disabled = idx === sources.length - 1;
+      downBtn.addEventListener("click", () => {
+        store.dispatch({ type: "SOURCE_MOVED", sourceId: source.id, delta: 1 });
+      });
+
+      actions.append(upBtn, downBtn);
+
+      if (source.kind === "remote") {
+        const syncBtn = document.createElement("button");
+        syncBtn.type = "button";
+        syncBtn.className = "btn btn-secondary btn-xs";
+        syncBtn.textContent = isSyncing ? "Syncing…" : "Sync";
+        syncBtn.disabled = isSyncing || !source.url;
+        syncBtn.addEventListener("click", () => {
+          void syncSource(source);
+        });
+        actions.append(syncBtn);
+      }
+
+      const toggleBtn = document.createElement("button");
+      toggleBtn.type = "button";
+      toggleBtn.className = "btn btn-secondary btn-xs";
+      toggleBtn.textContent = source.enabled ? "Disable" : "Enable";
+      toggleBtn.addEventListener("click", () => {
+        store.dispatch({ type: "SOURCE_TOGGLED", sourceId: source.id });
+      });
+
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "btn btn-secondary btn-xs";
+      editBtn.textContent = "Edit";
+      editBtn.addEventListener("click", () => {
+        store.dispatch({ type: "SOURCE_MODAL_OPENED", source });
+      });
+
+      actions.append(toggleBtn, editBtn);
+      li.append(main, actions);
+      return li;
+    })
+  );
+}
+
 function renderForm(snapshot) {
   for (const [field, el] of TEXT_FIELDS) {
     syncInput(el, snapshot.form[field]);
   }
+  renderSourcesList(snapshot);
 
-  const lineErrors = snapshot.parsedPreferred.errors;
+  const lineErrors = snapshot.mergedPool.errors;
   setVisible(dom.preferredErrors, lineErrors.length > 0);
   if (lineErrors.length > 0) {
     const items = lineErrors.slice(0, 5).map((err) => {
       const li = document.createElement("li");
-      li.textContent = `Line ${err.line} (${err.raw}): ${err.reason}`;
+      li.textContent = `${err.sourceName || "Source"} L${err.line} (${err.raw}): ${err.reason}`;
       return li;
     });
     if (lineErrors.length > 5) {
@@ -558,11 +855,16 @@ function renderPasses(snapshot) {
     ? "Loading…"
     : `${count} ${count === 1 ? "pass" : "passes"}`;
 
-  if (lastRenderedGrantsKey === grants && lastRenderedHasKv === hasKv) {
+  if (
+    lastRenderedGrantsKey === grants &&
+    lastRenderedHasKv === hasKv &&
+    lastRenderedGrantsSources === snapshot.form.sources
+  ) {
     return;
   }
   lastRenderedGrantsKey = grants;
   lastRenderedHasKv = hasKv;
+  lastRenderedGrantsSources = snapshot.form.sources;
 
   if (!hasKv) {
     dom.passesList.replaceChildren();
@@ -580,7 +882,7 @@ function renderPasses(snapshot) {
   const nowMs = Date.now();
   dom.passesList.replaceChildren(
     ...grants.items.map((grant) => {
-      const summary = summarizeGrant(grant, nowMs);
+      const summary = summarizeGrant(grant, nowMs, snapshot.form.sources);
       const li = document.createElement("li");
       li.className = "pass-row";
 
@@ -701,6 +1003,34 @@ function renderPassModal(snapshot) {
   dom.passAddrIpv4.checked = modal.useIpv4;
   dom.passAddrIpv6.checked = modal.useIpv6;
   dom.passAddrDomain.checked = modal.useDomain;
+
+  const sources = snapshot.form.sources;
+  dom.passAllSources.checked = modal.allowAllSources;
+  const showSourcesPicker = !modal.allowAllSources && sources.length > 0;
+  setVisible(dom.passSourcesList, showSourcesPicker);
+  setVisible(dom.passSourcesHint, !modal.allowAllSources && sources.length === 0);
+  if (showSourcesPicker) {
+    const sourcesSig = `${sources.map((s) => `${s.id}:${s.name}:${s.enabled}`).join("|")}::${modal.allowSources.join(",")}`;
+    if (lastRenderedPassSourcesSig !== sourcesSig) {
+      lastRenderedPassSourcesSig = sourcesSig;
+      const selected = new Set(modal.allowSources);
+      dom.passSourcesList.replaceChildren(
+        ...sources.map((source) => {
+          const label = document.createElement("label");
+          label.className = "check";
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.value = source.id;
+          cb.checked = selected.has(source.id);
+          label.append(cb, document.createTextNode(source.enabled ? ` ${source.name}` : ` ${source.name} (Disabled)`));
+          return label;
+        })
+      );
+    }
+  } else {
+    lastRenderedPassSourcesSig = null;
+  }
+
   if (dom.passTransport.value !== modal.transportMode) {
     dom.passTransport.value = modal.transportMode;
   }
@@ -729,6 +1059,37 @@ function renderPassModal(snapshot) {
       : "Issue Pass";
 }
 
+function renderSourceModal(snapshot) {
+  const modal = snapshot.sourceModal;
+  setVisible(dom.sourceModal, Boolean(modal));
+  if (!modal) {
+    dom.sourceRawText.classList.remove("is-dragover");
+    return;
+  }
+
+  const isEdit = modal.mode === "edit";
+  dom.sourceModalTitle.textContent = isEdit ? "Edit Endpoint Source" : "Add Endpoint Source";
+  syncInput(dom.sourceName, modal.name);
+  if (dom.sourceKind.value !== modal.kind) {
+    dom.sourceKind.value = modal.kind;
+  }
+  syncInput(dom.sourcePrefix, modal.prefix);
+  setVisible(dom.sourceUrlField, modal.kind === "remote");
+  syncInput(dom.sourceUrl, modal.url);
+  syncInput(dom.sourceRawText, modal.rawText);
+  dom.sourceEnabled.checked = modal.enabled;
+
+  dom.sourceFetchBtn.disabled = modal.fetching;
+  dom.sourceFetchBtn.textContent = modal.fetching ? "Fetching…" : "Fetch";
+
+  setVisible(dom.sourceModalError, Boolean(modal.error));
+  dom.sourceModalError.textContent = modal.error || "";
+  setVisible(dom.sourceDeleteBtn, isEdit);
+  dom.sourceDeleteBtn.disabled = modal.fetching;
+  dom.sourceSaveBtn.disabled = modal.fetching;
+  dom.sourceSaveBtn.textContent = isEdit ? "Save Source" : "Add Source";
+}
+
 function render(snapshot) {
   setVisible(dom.checkingView, snapshot.auth === "checking");
   setVisible(dom.standaloneView, snapshot.auth === "standalone");
@@ -754,9 +1115,9 @@ function render(snapshot) {
   renderForm(snapshot);
   renderDistribution(snapshot);
   renderPasses(snapshot);
+  renderSourceModal(snapshot);
   renderPassModal(snapshot);
   renderQrModal(snapshot.qrTarget);
-  setVisible(dom.endpointsModal, snapshot.endpointsModalOpen);
 }
 
 async function fetchGrants() {
@@ -904,11 +1265,62 @@ for (const [, el] of TEXT_FIELDS) {
   el.addEventListener("blur", flushPendingTextInputs);
 }
 
-dom.cfgPreferred.addEventListener("paste", (e) => {
+dom.syncAllSourcesBtn.addEventListener("click", () => {
+  void syncAllRemoteSources();
+});
+dom.addLocalSourceBtn.addEventListener("click", () => {
+  flushPendingTextInputs();
+  store.dispatch({ type: "SOURCE_MODAL_OPENED", source: null, defaultKind: "local" });
+});
+dom.addRemoteSourceBtn.addEventListener("click", () => {
+  flushPendingTextInputs();
+  store.dispatch({ type: "SOURCE_MODAL_OPENED", source: null, defaultKind: "remote" });
+});
+
+dom.sourceCloseBtn.addEventListener("click", () => {
+  store.dispatch({ type: "SOURCE_MODAL_CLOSED" });
+});
+dom.sourceModal.addEventListener("click", (e) => {
+  if (e.target === dom.sourceModal) {
+    store.dispatch({ type: "SOURCE_MODAL_CLOSED" });
+  }
+});
+dom.sourceModal.addEventListener("dragover", (e) => {
+  if (!e.dataTransfer?.types?.includes("Files")) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = "copy";
+});
+dom.sourceModal.addEventListener("drop", (e) => {
+  if (e.target === dom.sourceRawText) return;
+  const file = e.dataTransfer?.files?.[0];
+  if (!file) return;
+  e.preventDefault();
+  void importSourceFile(file, dom.sourceAppendMode.checked ? "append" : "replace");
+});
+
+for (const [field, el, prop] of [
+  ["name", dom.sourceName, "value"],
+  ["kind", dom.sourceKind, "value"],
+  ["prefix", dom.sourcePrefix, "value"],
+  ["url", dom.sourceUrl, "value"],
+  ["rawText", dom.sourceRawText, "value"],
+  ["enabled", dom.sourceEnabled, "checked"]
+]) {
+  const ev = prop === "value" && el.tagName !== "SELECT" ? "input" : "change";
+  el.addEventListener(ev, (e) => {
+    store.dispatch({ type: "SOURCE_MODAL_FIELD_CHANGED", field, value: e.target[prop] });
+  });
+}
+
+dom.sourceFetchBtn.addEventListener("click", () => {
+  void fetchIntoSourceModal();
+});
+
+dom.sourceRawText.addEventListener("paste", (e) => {
   const file = e.clipboardData?.files?.[0];
   if (file) {
     e.preventDefault();
-    void importPreferredFile(file);
+    void importSourceFile(file, dom.sourceAppendMode.checked ? "append" : "replace");
     return;
   }
   const pasted = e.clipboardData?.getData("text/plain") || "";
@@ -917,52 +1329,52 @@ dom.cfgPreferred.addEventListener("paste", (e) => {
   if (!imported.isCsv || imported.entries.length === 0) return;
 
   e.preventDefault();
-  const el = dom.cfgPreferred;
+  const el = dom.sourceRawText;
   const start = el.selectionStart ?? el.value.length;
   const end = el.selectionEnd ?? el.value.length;
   const before = el.value.slice(0, start);
   const after = el.value.slice(end);
   const prefix = before && !before.endsWith("\n") ? "\n" : "";
   const suffix = after && !after.startsWith("\n") ? "\n" : "";
-  applyPreferredText(`${before}${prefix}${imported.text}${suffix}${after}`);
+  applySourceRawText(`${before}${prefix}${imported.text}${suffix}${after}`);
   notify(`Imported ${imported.entries.length} ${imported.entries.length === 1 ? "endpoint" : "endpoints"}`);
 });
 
-dom.cfgPreferred.addEventListener("dragenter", (e) => {
+dom.sourceRawText.addEventListener("dragenter", (e) => {
   if (!e.dataTransfer?.types?.includes("Files")) return;
   e.preventDefault();
-  dom.cfgPreferred.classList.add("is-dragover");
+  dom.sourceRawText.classList.add("is-dragover");
 });
 
-dom.cfgPreferred.addEventListener("dragover", (e) => {
+dom.sourceRawText.addEventListener("dragover", (e) => {
   if (!e.dataTransfer?.types?.includes("Files")) return;
   e.preventDefault();
   e.dataTransfer.dropEffect = "copy";
-  dom.cfgPreferred.classList.add("is-dragover");
+  dom.sourceRawText.classList.add("is-dragover");
 });
 
-dom.cfgPreferred.addEventListener("dragleave", () => {
-  dom.cfgPreferred.classList.remove("is-dragover");
+dom.sourceRawText.addEventListener("dragleave", () => {
+  dom.sourceRawText.classList.remove("is-dragover");
 });
 
-dom.cfgPreferred.addEventListener("drop", (e) => {
-  dom.cfgPreferred.classList.remove("is-dragover");
+dom.sourceRawText.addEventListener("drop", (e) => {
+  dom.sourceRawText.classList.remove("is-dragover");
   const file = e.dataTransfer?.files?.[0];
   if (!file) return;
   e.preventDefault();
-  void importPreferredFile(file);
+  e.stopPropagation();
+  void importSourceFile(file, dom.sourceAppendMode.checked ? "append" : "replace");
 });
 
-dom.epImportFile.addEventListener("change", (e) => {
+dom.sourceImportFile.addEventListener("change", (e) => {
   const file = e.target.files?.[0];
   e.target.value = "";
   if (file) {
-    void importPreferredFile(file, dom.epModeAppend.checked ? "append" : "replace", true);
+    void importSourceFile(file, dom.sourceAppendMode.checked ? "append" : "replace");
   }
 });
 
-dom.epGenerateBtn.addEventListener("click", () => {
-  flushPendingTextInputs();
+dom.sourceGenerateBtn.addEventListener("click", () => {
   const snap = store.getSnapshot();
   const generated = generateSampleEndpoints({
     useIpv4: true,
@@ -974,13 +1386,23 @@ dom.epGenerateBtn.addEventListener("click", () => {
     notify("No endpoints generated");
     return;
   }
-  applyPreferredImport(
+  applySourceImport(
     generated.text,
     generated.entries.length,
     "Generated",
-    dom.epModeAppend.checked ? "append" : "replace",
-    true
+    dom.sourceAppendMode.checked ? "append" : "replace"
   );
+});
+
+dom.sourceForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  store.dispatch({ type: "SOURCE_MODAL_SAVED", nowMs: Date.now() });
+});
+
+dom.sourceDeleteBtn.addEventListener("click", () => {
+  const modal = store.getSnapshot().sourceModal;
+  if (!modal || modal.mode !== "edit" || !modal.id) return;
+  store.dispatch({ type: "SOURCE_DELETED", sourceId: modal.id });
 });
 
 for (const [field, el] of FILTER_FIELDS) {
@@ -1040,29 +1462,6 @@ dom.qrModal.addEventListener("click", (e) => {
     store.dispatch({ type: "QR_SELECTED", target: null });
   }
 });
-dom.endpointsToolBtn.addEventListener("click", () => {
-  flushPendingTextInputs();
-  store.dispatch({ type: "ENDPOINTS_MODAL_OPENED" });
-});
-dom.endpointsCloseBtn.addEventListener("click", () => {
-  store.dispatch({ type: "ENDPOINTS_MODAL_CLOSED" });
-});
-dom.endpointsModal.addEventListener("click", (e) => {
-  if (e.target === dom.endpointsModal) {
-    store.dispatch({ type: "ENDPOINTS_MODAL_CLOSED" });
-  }
-});
-dom.endpointsModal.addEventListener("dragover", (e) => {
-  if (!e.dataTransfer?.types?.includes("Files")) return;
-  e.preventDefault();
-  e.dataTransfer.dropEffect = "copy";
-});
-dom.endpointsModal.addEventListener("drop", (e) => {
-  const file = e.dataTransfer?.files?.[0];
-  if (!file) return;
-  e.preventDefault();
-  void importPreferredFile(file, dom.epModeAppend.checked ? "append" : "replace", true);
-});
 dom.issuePassBtn.addEventListener("click", () => {
   store.dispatch({ type: "PASS_MODAL_OPENED", grant: null });
 });
@@ -1083,6 +1482,7 @@ for (const [field, el, prop] of [
   ["useIpv4", dom.passAddrIpv4, "checked"],
   ["useIpv6", dom.passAddrIpv6, "checked"],
   ["useDomain", dom.passAddrDomain, "checked"],
+  ["allowAllSources", dom.passAllSources, "checked"],
   ["transportMode", dom.passTransport, "value"],
   ["maxPostConcurrent", dom.passMaxPostConc, "value"],
   ["maxWsConcurrent", dom.passMaxWsConc, "value"],
@@ -1094,6 +1494,13 @@ for (const [field, el, prop] of [
     store.dispatch({ type: "PASS_MODAL_FIELD_CHANGED", field, value: e.target[prop] });
   });
 }
+dom.passSourcesList.addEventListener("change", () => {
+  const selected = Array.from(
+    dom.passSourcesList.querySelectorAll('input[type="checkbox"]:checked'),
+    (cb) => cb.value
+  );
+  store.dispatch({ type: "PASS_MODAL_FIELD_CHANGED", field: "allowSources", value: selected });
+});
 dom.passForm.addEventListener("submit", (e) => {
   e.preventDefault();
   const snap = store.getSnapshot();
@@ -1142,7 +1549,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   const snap = store.getSnapshot();
   if (snap.qrTarget) store.dispatch({ type: "QR_SELECTED", target: null });
-  if (snap.endpointsModalOpen) store.dispatch({ type: "ENDPOINTS_MODAL_CLOSED" });
+  if (snap.sourceModal) store.dispatch({ type: "SOURCE_MODAL_CLOSED" });
   if (snap.passModal) store.dispatch({ type: "PASS_MODAL_CLOSED" });
 });
 
