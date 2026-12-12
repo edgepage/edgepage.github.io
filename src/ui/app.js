@@ -47,8 +47,7 @@ const dom = {
   cfgPrefix: document.getElementById("cfg-prefix"),
   poolSourcesMeta: document.getElementById("pool-sources-meta"),
   syncAllSourcesBtn: document.getElementById("sync-all-sources-btn"),
-  addLocalSourceBtn: document.getElementById("add-local-source-btn"),
-  addRemoteSourceBtn: document.getElementById("add-remote-source-btn"),
+  addSourceBtn: document.getElementById("add-source-btn"),
   sourcesList: document.getElementById("sources-list"),
   preferredErrors: document.getElementById("preferred-errors"),
   payloadError: document.getElementById("payload-error"),
@@ -1268,13 +1267,9 @@ for (const [, el] of TEXT_FIELDS) {
 dom.syncAllSourcesBtn.addEventListener("click", () => {
   void syncAllRemoteSources();
 });
-dom.addLocalSourceBtn.addEventListener("click", () => {
+dom.addSourceBtn.addEventListener("click", () => {
   flushPendingTextInputs();
-  store.dispatch({ type: "SOURCE_MODAL_OPENED", source: null, defaultKind: "local" });
-});
-dom.addRemoteSourceBtn.addEventListener("click", () => {
-  flushPendingTextInputs();
-  store.dispatch({ type: "SOURCE_MODAL_OPENED", source: null, defaultKind: "remote" });
+  store.dispatch({ type: "SOURCE_MODAL_OPENED", source: null });
 });
 
 dom.sourceCloseBtn.addEventListener("click", () => {

@@ -742,8 +742,10 @@ test("multi-source pool enforces priority dedup, remote sync transitions, and pe
     }
   });
 
-  // Remote modal create & fetch + sync transitions
-  let snap = store.dispatch({ type: "SOURCE_MODAL_OPENED", source: null, defaultKind: "remote" });
+  // Open single Add Source modal, switch type to remote, fetch + sync transitions
+  let snap = store.dispatch({ type: "SOURCE_MODAL_OPENED", source: null });
+  assert.equal(snap.sourceModal.kind, "local");
+  store.dispatch({ type: "SOURCE_MODAL_FIELD_CHANGED", field: "kind", value: "remote" });
   store.dispatch({ type: "SOURCE_MODAL_FIELD_CHANGED", field: "name", value: "CDN" });
   store.dispatch({ type: "SOURCE_MODAL_FIELD_CHANGED", field: "url", value: "https://cdn.example/ips.csv" });
   store.dispatch({ type: "SOURCE_MODAL_FETCH_STARTED" });

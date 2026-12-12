@@ -269,13 +269,12 @@ function createPassModalState(grant = null) {
   });
 }
 
-function createSourceModalState(source = null, defaultKind = "local") {
+function createSourceModalState(source = null) {
   if (!source) {
-    const kind = defaultKind === "remote" ? "remote" : "local";
     return Object.freeze({
       mode: "create",
       id: null,
-      kind,
+      kind: "local",
       name: "",
       url: "",
       prefix: "",
@@ -794,7 +793,7 @@ export function reduceState(state, command) {
     case "SOURCE_MODAL_OPENED":
       return deriveState({
         ...state,
-        sourceModal: createSourceModalState(command.source || null, command.defaultKind || "local")
+        sourceModal: createSourceModalState(command.source || null)
       });
 
     case "SOURCE_MODAL_FIELD_CHANGED":
