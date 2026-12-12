@@ -17,7 +17,6 @@ export const PASS_DURATION_SECONDS = Object.freeze({
 const TEXT_ENCODER = new TextEncoder();
 
 const DEFAULT_FORM = Object.freeze({
-  prefix: "",
   sources: Object.freeze([])
 });
 
@@ -97,10 +96,6 @@ function sourcesEqual(listA, listB) {
   return true;
 }
 
-function formsEqual(a, b) {
-  return a.prefix === b.prefix && sourcesEqual(a.sources, b.sources);
-}
-
 export function mergeSourcesPool(sources) {
   const list = Array.isArray(sources) ? sources : [];
   const seenEndpoints = new Set();
@@ -156,7 +151,6 @@ export function mergeSourcesPool(sources) {
 
 export function buildSaveConfig(form) {
   return {
-    nodePrefix: form.prefix.trim(),
     sources: form.sources.map((s) => ({
       id: s.id,
       name: s.name,
@@ -195,7 +189,6 @@ export function compileGrantDirectLinks(serverFacts, form, grant) {
   const result = compileNodes(
     serverFacts,
     buildGrantCompileOptions(grant, {
-      prefix: form?.prefix || "",
       entries: mergedPool.entries,
       enable0Rtt: true
     })
@@ -434,7 +427,6 @@ export function summarizeGrant(grant, nowMs, sources = []) {
 function deriveState(base) {
   const mergedPool = mergeSourcesPool(base.form.sources);
   const poolOpts = {
-    prefix: base.form.prefix,
     entries: mergedPool.entries,
     enable0Rtt: true
   };
@@ -497,7 +489,7 @@ function deriveState(base) {
     ? compiled.plainText
     : visibleNodes.map((n) => n.uri).join("\n");
 
-  const dirty = !formsEqual(base.form, base.savedForm);
+  const dirty = !sourcesEqual(base.form.sources, base.savedForm.sources);
 
   const configBytes = TEXT_ENCODER.encode(JSON.stringify(buildSaveConfig(base.form), null, 2)).length;
   const templateBytes = TEXT_ENCODER.encode(compiledTemplate).length;
@@ -650,26 +642,9 @@ export function reduceState(state, command) {
       });
 
       const rawCfg = command.config;
-      let loadedSources = Object.freeze([]);
-      if (rawCfg) {
-        if (Array.isArray(rawCfg.sources)) {
-          loadedSources = normalizeSourceList(rawCfg.sources);
-        } else if (Array.isArray(rawCfg.preferredIps) && rawCfg.preferredIps.length > 0) {
-          loadedSources = Object.freeze([
-            normalizeSourceItem({
-              id: "src_default",
-              name: "Default Local",
-              kind: "local",
-              enabled: true,
-              rawText: rawCfg.preferredIps.join("\n")
-            })
-          ]);
-        }
-      }
       const loadedForm = rawCfg
         ? Object.freeze({
-            prefix: typeof rawCfg.nodePrefix === "string" ? rawCfg.nodePrefix : "",
-            sources: loadedSources
+            sources: normalizeSourceList(rawCfg.sources)
           })
         : state.savedForm;
 
@@ -688,16 +663,6 @@ export function reduceState(state, command) {
       return deriveState({
         ...state,
         configError: command.error || "Failed to load configuration"
-      });
-
-    case "FORM_FIELD_CHANGED":
-      return deriveState({
-        ...state,
-        form: Object.freeze({
-          ...state.form,
-          [command.field]: command.value
-        }),
-        saveError: null
       });
 
     case "FILTER_CHANGED":

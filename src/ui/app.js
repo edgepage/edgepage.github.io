@@ -11,7 +11,6 @@ import {
   summarizeGrant
 } from "../core/state.js";
 
-const INPUT_DEBOUNCE_MS = 120;
 const MAX_IMPORT_FILE_BYTES = 1024 * 1024;
 
 const pathname = window.location.pathname.replace(/\/+$/, "") || "";
@@ -44,7 +43,6 @@ const dom = {
   diagError: document.getElementById("diag-error"),
   diagList: document.getElementById("diag-list"),
   distributionForm: document.getElementById("distribution-form"),
-  cfgPrefix: document.getElementById("cfg-prefix"),
   poolSourcesMeta: document.getElementById("pool-sources-meta"),
   syncAllSourcesBtn: document.getElementById("sync-all-sources-btn"),
   addSourceBtn: document.getElementById("add-source-btn"),
@@ -143,10 +141,6 @@ const dom = {
   toast: document.getElementById("toast")
 };
 
-const TEXT_FIELDS = [
-  ["prefix", dom.cfgPrefix]
-];
-
 const FILTER_FIELDS = [
   ["protocol", dom.filterProtocol],
   ["transport", dom.filterTransport]
@@ -154,7 +148,6 @@ const FILTER_FIELDS = [
 
 let toastSeq = 0;
 let toastTimer = null;
-let inputTimer = null;
 let lastRenderedDiag = null;
 let lastRenderedUsageKey = null;
 let lastRenderedSourcesTuple = null;
@@ -281,27 +274,6 @@ function renderUsage(snapshot) {
   dom.usageErrors.textContent = formatNum(summary.errors);
   dom.usageErrors.className = summary.errors > 0 ? "quota-num is-err" : "quota-num";
   dom.usageErrRate.textContent = `${summary.errorRate.toFixed(2)}% error rate`;
-}
-
-function flushPendingTextInputs() {
-  if (inputTimer !== null) {
-    clearTimeout(inputTimer);
-    inputTimer = null;
-  }
-  const snap = store.getSnapshot();
-  for (const [field, el] of TEXT_FIELDS) {
-    if (el.value !== snap.form[field]) {
-      store.dispatch({ type: "FORM_FIELD_CHANGED", field, value: el.value });
-    }
-  }
-}
-
-function scheduleTextInputFlush() {
-  if (inputTimer !== null) clearTimeout(inputTimer);
-  inputTimer = setTimeout(() => {
-    inputTimer = null;
-    flushPendingTextInputs();
-  }, INPUT_DEBOUNCE_MS);
 }
 
 function formatFetchError(res) {
@@ -707,9 +679,6 @@ function renderSourcesList(snapshot) {
 }
 
 function renderForm(snapshot) {
-  for (const [field, el] of TEXT_FIELDS) {
-    syncInput(el, snapshot.form[field]);
-  }
   renderSourcesList(snapshot);
 
   const lineErrors = snapshot.mergedPool.errors;
@@ -1233,10 +1202,6 @@ dom.loginForm.addEventListener("submit", async (e) => {
 });
 
 dom.logoutBtn.addEventListener("click", async () => {
-  if (inputTimer !== null) {
-    clearTimeout(inputTimer);
-    inputTimer = null;
-  }
   await requestJson("/logout", { method: "POST" });
   store.dispatch({ type: "LOGOUT_SUCCEEDED" });
   notify("Signed out");
@@ -1259,16 +1224,10 @@ dom.usageRefreshBtn.addEventListener("click", () => {
   void fetchUsage(true);
 });
 
-for (const [, el] of TEXT_FIELDS) {
-  el.addEventListener("input", scheduleTextInputFlush);
-  el.addEventListener("blur", flushPendingTextInputs);
-}
-
 dom.syncAllSourcesBtn.addEventListener("click", () => {
   void syncAllRemoteSources();
 });
 dom.addSourceBtn.addEventListener("click", () => {
-  flushPendingTextInputs();
   store.dispatch({ type: "SOURCE_MODAL_OPENED", source: null });
 });
 
@@ -1412,7 +1371,6 @@ dom.previewPassSelect.addEventListener("change", (e) => {
 
 dom.distributionForm.addEventListener("submit", async (e) => {
   e.preventDefault();
-  flushPendingTextInputs();
   const snap = store.getSnapshot();
   if (!snap.canSave) return;
 
@@ -1439,7 +1397,6 @@ dom.distributionForm.addEventListener("submit", async (e) => {
 });
 
 dom.copyVisibleBtn.addEventListener("click", () => {
-  flushPendingTextInputs();
   const { visibleNodes, visiblePlainText } = store.getSnapshot();
   if (visibleNodes.length > 0) {
     copyText(
@@ -1509,7 +1466,6 @@ dom.passForm.addEventListener("submit", (e) => {
   void submitGrantMutation(built.body, msg, true);
 });
 dom.passCopyLinksBtn.addEventListener("click", () => {
-  flushPendingTextInputs();
   const snap = store.getSnapshot();
   const grant = snap.grants.items.find((g) => g.id === snap.passModal?.grantId);
   if (!grant) return;

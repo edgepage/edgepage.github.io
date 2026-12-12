@@ -229,8 +229,7 @@ test("compileNodes formats IPv6 brackets, custom ports, UTF-8 remarks, and encod
   };
   const parsed = parsePreferredLines("104.16.1.1:8443#香港 节点\n2606:4700::1#V6");
   const compiled = compileNodes(server, {
-    prefix: "ER",
-    entries: parsed.entries,
+    entries: parsed.entries.map((entry) => ({ ...entry, sourcePrefix: "ER" })),
     useXhttp: true,
     useWs: true,
     enable0Rtt: true
@@ -301,8 +300,7 @@ test("store state transitions are pure, immutable, and derive dirty/canSave flag
       relays: []
     },
     config: {
-      nodePrefix: "ER",
-      preferredIps: ["104.16.1.1#HK"]
+      sources: [{ id: "src_1", name: "HK", kind: "local", enabled: true, prefix: "ER", rawText: "104.16.1.1#HK" }]
     }
   });
 
@@ -311,14 +309,10 @@ test("store state transitions are pure, immutable, and derive dirty/canSave flag
   assert.equal(snap.dirty, false);
   assert.equal(snap.canSave, true);
   assert.equal(snap.form.sources.length, 1);
-  assert.equal(snap.form.sources[0].id, "src_default");
+  assert.equal(snap.form.sources[0].id, "src_1");
   assert.equal(snap.compiled.nodes.length, 2);
 
-  snap = store.dispatch({
-    type: "FORM_FIELD_CHANGED",
-    field: "prefix",
-    value: "NEW"
-  });
+  snap = store.dispatch({ type: "SOURCE_TOGGLED", sourceId: "src_1" });
   assert.equal(snap.dirty, true);
   assert.equal(snap.canSave, true);
 
@@ -349,8 +343,7 @@ test("store derives visiblePlainText for filters and enforces backend template l
       relays: []
     },
     config: {
-      nodePrefix: "ER",
-      preferredIps: ["104.16.1.1#HK"]
+      sources: [{ id: "src_1", name: "HK", kind: "local", enabled: true, prefix: "ER", rawText: "104.16.1.1#HK" }]
     }
   });
 
@@ -371,7 +364,7 @@ test("store derives visiblePlainText for filters and enforces backend template l
   const cfg = buildSaveConfig(snap.form);
   assert.equal(cfg.sources.length, 1);
   assert.equal(cfg.sources[0].rawText.split("\n").length, 1000);
-  assert.equal(cfg.nodePrefix, "ER");
+  assert.equal("nodePrefix" in cfg, false);
   assert.equal("preferredIps" in cfg, false);
 });
 
@@ -391,8 +384,16 @@ test("compileGrantDirectLinks scopes nodes to grant rules and Pool Preview refle
       relays: []
     },
     config: {
-      nodePrefix: "ER",
-      preferredIps: ["104.16.1.1#V4", "[2606:4700::1]#V6", "cf.example.com#DOM"]
+      sources: [
+        {
+          id: "src_1",
+          name: "Mix",
+          kind: "local",
+          enabled: true,
+          prefix: "ER",
+          rawText: "104.16.1.1#V4\n[2606:4700::1]#V6\ncf.example.com#DOM"
+        }
+      ]
     }
   });
 
@@ -491,7 +492,6 @@ test("compileFeedTemplate compiles source-tagged neutral placeholders across pro
   const tpl = compileFeedTemplate(
     { host: "edge.example", wsPath: "/relay", hasProtocolA: true, hasProtocolB: false },
     {
-      prefix: "ER",
       entries: [
         { host: "104.16.1.1", port: 443, isIPv6: false, kind: "ipv4", remark: "SJC", sourceId: "src_1", sourcePrefix: "VIP" },
         { host: "edge.example", port: 443, isIPv6: false, kind: "domain", remark: "DOM" }
@@ -501,7 +501,7 @@ test("compileFeedTemplate compiles source-tagged neutral placeholders across pro
   const lines = tpl.split("\n");
   assert.equal(lines.length, 8);
   assert.ok(lines[0].startsWith("A:post:v4:src_1|vless://__CRED_A__@104.16.1.1:443"));
-  assert.ok(lines[0].includes("#ER-VIP-SJC-VLESS-XHTTP"));
+  assert.ok(lines[0].includes("#VIP-SJC-VLESS-XHTTP"));
   assert.ok(lines[1].startsWith("A:ws:v4:src_1|vless://__CRED_A__@104.16.1.1:443"));
   assert.ok(lines[2].startsWith("B:post:v4:src_1|trojan://__CRED_B__@104.16.1.1:443"));
   assert.ok(lines[3].startsWith("B:ws:v4:src_1|trojan://__CRED_B__@104.16.1.1:443"));
@@ -610,7 +610,9 @@ test("state compiles Pool Preview using real active passes without PASS_UUID and
       token: "",
       relays: []
     },
-    config: { nodePrefix: "ER", preferredIps: ["1.1.1.1#HK"] }
+    config: {
+      sources: [{ id: "src_1", name: "HK", kind: "local", enabled: true, prefix: "ER", rawText: "1.1.1.1#HK" }]
+    }
   });
 
   // No grants yet and no env credentials -> empty preview (no PASS_UUID fake links)
@@ -726,7 +728,6 @@ test("multi-source pool enforces priority dedup, remote sync transitions, and pe
     type: "CONFIG_LOADED",
     server: { host: "edge.example", hasProtocolA: true, uuid: "11111111-2222-4333-8444-555555555555", hasKv: true },
     config: {
-      nodePrefix: "ER",
       sources: [
         { id: "src_vip", name: "VIP", kind: "local", enabled: true, prefix: "VIP", rawText: "104.16.1.1#HK" },
         {
@@ -809,6 +810,6 @@ test("multi-source pool enforces priority dedup, remote sync transitions, and pe
   const vipLinks = compileGrantDirectLinks(snap.server, snap.form, vipGrant);
   assert.equal(vipLinks.nodes.length, 1);
   assert.ok(vipLinks.plainText.includes("@104.16.1.1:443"));
-  assert.ok(vipLinks.plainText.includes("#ER-VIP-HK"));
+  assert.ok(vipLinks.plainText.includes("#VIP-HK"));
   assert.equal(vipLinks.plainText.includes("172.64.1.1"), false);
 });

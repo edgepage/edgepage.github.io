@@ -62,7 +62,6 @@ export function compileNodes(serverFacts, options) {
           }
         ];
 
-  const prefix = typeof options?.prefix === "string" ? options.prefix.trim() : "";
   const useProtocolA = options?.useProtocolA !== false;
   const useProtocolB = options?.useProtocolB !== false;
   const useXhttp = Boolean(options?.useXhttp);
@@ -107,7 +106,7 @@ export function compileNodes(serverFacts, options) {
     const remark = entry.remark || "";
     const addrKind = entry.kind || classifyHost(entry.host);
     const sourceId = entry.sourceId || "";
-    const entryPrefix = [prefix, entry.sourcePrefix].filter(Boolean).join("-");
+    const entryPrefix = typeof entry.sourcePrefix === "string" ? entry.sourcePrefix.trim() : "";
 
     if (includeA) {
       if (useXhttp) {
