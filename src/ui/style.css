@@ -149,6 +149,12 @@ body {
   align-items: start;
 }
 
+.pool-save-bar,
+.pool-preview {
+  border-top: 1px solid var(--border-subtle);
+  padding: 12px 14px;
+}
+
 .pool-preview-summary {
   display: flex;
   align-items: center;
@@ -751,12 +757,6 @@ textarea {
 
 .modal-wide {
   max-width: 440px;
-}
-
-.sources-box {
-  border: 1px solid var(--border-subtle);
-  border-radius: 8px;
-  overflow: hidden;
 }
 
 .source-url-row {

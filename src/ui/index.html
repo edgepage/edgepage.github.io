@@ -165,26 +165,16 @@
                 <button type="button" class="btn btn-secondary btn-xs" id="add-source-btn">Add Source</button>
               </div>
             </div>
-            <div class="tray-body pad stack">
-              <form id="distribution-form" class="stack">
-                <div class="field">
-                  <span class="label">Endpoint Sources</span>
-                  <div class="sources-box">
-                    <ul id="sources-list" class="kv-list"></ul>
-                  </div>
-                  <p class="field-hint">
-                    Top sources take priority when deduplicating matching <code>IP:Port</code>. Leave empty to use the Worker host.
-                  </p>
+            <div class="tray-body">
+              <form id="distribution-form">
+                <ul id="sources-list" class="kv-list"></ul>
+                <div class="pool-save-bar stack">
                   <ul id="preferred-errors" class="error-list hidden" role="alert"></ul>
+                  <div id="payload-error" class="banner banner-danger hidden" role="alert"></div>
+                  <div id="save-error" class="banner banner-danger hidden" role="alert"></div>
+                  <button type="submit" class="btn btn-primary" id="save-btn">Save Pool</button>
                 </div>
-
-                <div id="payload-error" class="banner banner-danger hidden" role="alert"></div>
-                <div id="save-error" class="banner banner-danger hidden" role="alert"></div>
-
-                <button type="submit" class="btn btn-primary" id="save-btn">Save Pool</button>
               </form>
-
-              <div class="divider"></div>
 
               <details id="pool-preview-details" class="pool-preview">
                 <summary class="pool-preview-summary">
@@ -221,6 +211,9 @@
                     placeholder="No matching links"></textarea>
                 </div>
               </details>
+            </div>
+            <div class="tray-foot">
+              <span>Top sources take priority when deduplicating matching <code>IP:Port</code>. Leave empty to use the Worker host.</span>
             </div>
           </section>
 
