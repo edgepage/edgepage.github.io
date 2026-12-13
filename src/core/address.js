@@ -57,6 +57,34 @@ export function formatEndpointHost(host, isIPv6) {
   return isIPv6 ? `[${host}]` : host;
 }
 
+function isUnusableIPv6(input) {
+  const parts = input.split("::");
+  const left = parts[0] ? parts[0].split(":") : [];
+  const right = parts.length === 2 && parts[1] ? parts[1].split(":") : [];
+  const groups =
+    parts.length === 2
+      ? [...left, ...Array(8 - (left.length + right.length)).fill("0"), ...right]
+      : left;
+  if (groups.length !== 8) return false;
+  for (let i = 0; i < 7; i++) {
+    if (parseInt(groups[i], 16) !== 0) return false;
+  }
+  const last = parseInt(groups[7], 16);
+  return last === 0 || last === 1;
+}
+
+function isUnusableEndpointHost(host, isIPv6) {
+  if (isIPv6) {
+    return isUnusableIPv6(host);
+  }
+  if (isValidIPv4(host)) {
+    const firstOctet = Number(host.slice(0, host.indexOf(".")));
+    return firstOctet === 0 || firstOctet === 127;
+  }
+  const lower = host.toLowerCase();
+  return lower === "localhost" || lower.endsWith(".localhost");
+}
+
 export function parseEndpointSpec(rawSpec) {
   const s = rawSpec.trim();
   if (!s) return { ok: false, reason: "Empty address" };
@@ -102,6 +130,10 @@ export function parseEndpointSpec(rawSpec) {
 
   if (!isIPv6 && !isValidHostname(host)) {
     return { ok: false, reason: "Invalid IP or hostname" };
+  }
+
+  if (isUnusableEndpointHost(host, isIPv6)) {
+    return { ok: false, reason: "Unspecified or loopback address" };
   }
 
   return { ok: true, host, port, isIPv6 };

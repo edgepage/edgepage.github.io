@@ -56,6 +56,12 @@ test("parseEndpointSpec handles IPv4, domains, ports, bracketed and bare IPv6", 
   assert.equal(parseEndpointSpec("104.16.1.1:70000").ok, false);
   assert.equal(parseEndpointSpec("[2606:4700::1").ok, false);
   assert.equal(parseEndpointSpec("bad host").ok, false);
+
+  for (const dead of ["0.0.0.0", "0.1.2.3:8443", "127.0.0.1", "127.0.1.1:443", "::", "[0:0:0:0:0:0:0:1]:443", "localhost", "sub.localhost"]) {
+    assert.equal(parseEndpointSpec(dead).ok, false, `Expected unusable host rejected: ${dead}`);
+  }
+  assert.equal(parseEndpointSpec("192.168.1.10:8443").ok, true);
+  assert.equal(importPreferredText("0.0.0.0#Zero\n127.0.0.1#Loop\n[::]#AnyV6\nlocalhost#Local").entries.length, 0);
 });
 
 test("parsePreferredLines extracts remarks and tracks line-level errors", () => {
