@@ -374,7 +374,7 @@ export function encodeQrMatrix(text) {
   return { version, size: base.size, matrix: bestGrid };
 }
 
-export function renderQrSvg(text, quietZone = 4) {
+export function renderQrData(text, quietZone = 4) {
   const qr = encodeQrMatrix(text);
   if (!qr) return null;
 
@@ -388,12 +388,17 @@ export function renderQrSvg(text, quietZone = 4) {
       }
     }
   }
+  return { total, pathD: parts.join("") };
+}
 
+export function renderQrSvg(text, quietZone = 4) {
+  const data = renderQrData(text, quietZone);
+  if (!data) return null;
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total} ${total}" ` +
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${data.total} ${data.total}" ` +
     `shape-rendering="crispEdges" role="img" aria-label="QR Code">` +
-    `<rect width="${total}" height="${total}" fill="#ffffff"/>` +
-    `<path d="${parts.join("")}" fill="#000000"/>` +
+    `<rect width="${data.total}" height="${data.total}" fill="#ffffff"/>` +
+    `<path d="${data.pathD}" fill="#000000"/>` +
     `</svg>`
   );
 }

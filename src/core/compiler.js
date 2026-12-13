@@ -1,4 +1,4 @@
-import { classifyHost, formatEndpointHost, isValidIPv6 } from "./address.js";
+import { classifyHost, formatEndpointHost, isValidHostname, isValidIPv6 } from "./address.js";
 
 const TEXT_ENCODER = new TextEncoder();
 
@@ -50,17 +50,19 @@ export function compileNodes(serverFacts, options) {
   const rawEntries =
     Array.isArray(options?.entries) && options.entries.length > 0
       ? options.entries
-      : [
-          {
-            line: 0,
-            host,
-            port: 443,
-            isIPv6: isValidIPv6(host),
-            remark: "",
-            sourceId: "default",
-            sourcePrefix: ""
-          }
-        ];
+      : isValidHostname(host)
+        ? [
+            {
+              line: 0,
+              host,
+              port: 443,
+              isIPv6: isValidIPv6(host),
+              remark: "",
+              sourceId: "default",
+              sourcePrefix: ""
+            }
+          ]
+        : [];
 
   const useProtocolA = options?.useProtocolA !== false;
   const useProtocolB = options?.useProtocolB !== false;
@@ -187,7 +189,7 @@ export function compileFeedTemplate(serverFacts, options) {
     .map(
       (n) =>
         `${n.protocol}:${n.transport === "xhttp" ? "post" : "ws"}:${TEMPLATE_ADDR_TAG[n.addrKind]}${
-          n.sourceId ? `:${n.sourceId}` : ""
+          n.sourceId && /^[A-Za-z0-9_-]{1,32}$/.test(n.sourceId) ? `:${n.sourceId}` : ""
         }|${n.uri}`
     )
     .join("\n");

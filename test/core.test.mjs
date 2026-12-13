@@ -15,7 +15,7 @@ import {
   filterNodes,
   resolveEffectiveWsPath
 } from "../src/core/compiler.js";
-import { encodeQrMatrix, renderQrSvg } from "../src/core/qr.js";
+import { encodeQrMatrix, renderQrData, renderQrSvg } from "../src/core/qr.js";
 import {
   buildGrantUpsertPayload,
   buildSaveConfig,
@@ -24,6 +24,7 @@ import {
   createStore,
   MAX_FEED_PAYLOAD_BYTES,
   mergeSourcesPool,
+  normalizeSourceItem,
   summarizeGrant
 } from "../src/core/state.js";
 import { summarizeUsage } from "../src/core/usage.js";
@@ -818,4 +819,72 @@ test("multi-source pool enforces priority dedup, remote sync transitions, and pe
   assert.ok(vipLinks.plainText.includes("@104.16.1.1:443"));
   assert.ok(vipLinks.plainText.includes("#VIP-HK"));
   assert.equal(vipLinks.plainText.includes("172.64.1.1"), false);
+});
+
+test("security regressions: non-canonical IPs, IPv6 dedup, reserved source IDs, logout/session teardown, and save snapshots", () => {
+  for (const bad of [
+    "0177.0.0.1",
+    "0x7f.0.0.1",
+    "127.1",
+    "2130706433",
+    "0x7f000001",
+    "00.0.0.0",
+    "0",
+    "::ffff:7f00:1",
+    "::7f00:1",
+    "::ffff:0:1"
+  ]) {
+    assert.equal(parseEndpointSpec(bad).ok, false, `Expected rejected host: ${bad}`);
+  }
+
+  assert.equal(
+    importPreferredText("0x7f.0.0.1,4,4,0,10,10,BAD\n::ffff:7f00:1#Mapped\n2606:4700::1#A\n2606:4700:0:0:0:0:0:1#B").entries.length,
+    1
+  );
+
+  for (const reserved of ["__proto__", "constructor", "prototype", "toString", "valueOf", "hasOwnProperty"]) {
+    assert.equal(normalizeSourceItem({ id: reserved, name: "X", rawText: "1.1.1.1" }, 0).id, "src_1");
+  }
+
+  const qrData = renderQrData("https://relay.example/feed?token=abc");
+  assert.ok(qrData && qrData.total > 0 && qrData.pathD.startsWith("M"));
+
+  const store = createStore(createInitialState({ origin: "https://relay.example" }));
+  store.dispatch({ type: "AUTH_STATUS_LOADED", authenticated: true });
+  store.dispatch({
+    type: "CONFIG_LOADED",
+    server: { host: "relay.example", hasProtocolA: true, uuid: "11111111-2222-4333-8444-555555555555", hasKv: true },
+    config: { sources: [{ id: "src_1", name: "HK", kind: "local", enabled: true, rawText: "104.16.1.1#HK" }] }
+  });
+  let snap = store.getSnapshot();
+  assert.ok(snap.visiblePlainText.includes("11111111-2222-4333-8444-555555555555"));
+
+  // SAVE_SUCCEEDED records submittedForm so subsequent local edits stay dirty
+  const submittedForm = snap.form;
+  store.dispatch({ type: "SOURCE_TOGGLED", sourceId: "src_1" });
+  snap = store.dispatch({ type: "SAVE_SUCCEEDED", savedForm: submittedForm, timestamp: 1234 });
+  assert.equal(snap.dirty, true);
+
+  // LOGOUT_SUCCEEDED and SESSION_EXPIRED purge server credentials, sources, and compiled URIs
+  snap = store.dispatch({ type: "LOGOUT_SUCCEEDED" });
+  assert.equal(snap.auth, "unauthenticated");
+  assert.equal(snap.server.uuid, "");
+  assert.equal(snap.server.token, "");
+  assert.equal(snap.form.sources.length, 0);
+  assert.equal(snap.savedForm.sources.length, 0);
+  assert.equal(snap.compiled.nodes.length, 0);
+  assert.equal(snap.compiledTemplate, "");
+  assert.equal(snap.visiblePlainText, "");
+
+  store.dispatch({ type: "LOGIN_SUCCEEDED" });
+  store.dispatch({
+    type: "CONFIG_LOADED",
+    server: { host: "relay.example", hasProtocolB: true, token: "sec", hasKv: true },
+    config: { sources: [{ id: "src_1", name: "HK", kind: "local", enabled: true, rawText: "104.16.1.1#HK" }] }
+  });
+  snap = store.dispatch({ type: "SESSION_EXPIRED", error: "Session expired" });
+  assert.equal(snap.auth, "unauthenticated");
+  assert.equal(snap.loginError, "Session expired");
+  assert.equal(snap.server.token, "");
+  assert.equal(snap.visiblePlainText, "");
 });

@@ -1,4 +1,4 @@
-import { parsePreferredLines } from "./address.js";
+import { canonicalizeEndpointHost, parsePreferredLines } from "./address.js";
 import { compileFeedTemplate, compileNodes, filterNodes } from "./compiler.js";
 import { summarizeUsage } from "./usage.js";
 
@@ -6,6 +6,18 @@ export const MAX_CONFIG_JSON_BYTES = 131072;
 export const MAX_FEED_PAYLOAD_BYTES = 524288;
 const MAX_SOURCES = 32;
 const SOURCE_ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
+const RESERVED_SOURCE_IDS = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+  "toString",
+  "valueOf",
+  "hasOwnProperty"
+]);
+
+function isSafeSourceId(id) {
+  return SOURCE_ID_RE.test(id) && !RESERVED_SOURCE_IDS.has(id);
+}
 
 export const PASS_DURATION_SECONDS = Object.freeze({
   "7d": 7 * 86400,
@@ -33,7 +45,7 @@ export function isValidRemoteSourceUrl(raw) {
 export function normalizeSourceItem(raw, fallbackIdx = 0) {
   if (!raw || typeof raw !== "object") return null;
   const rawId = typeof raw.id === "string" ? raw.id.trim() : "";
-  const id = SOURCE_ID_RE.test(rawId) ? rawId : `src_${fallbackIdx + 1}`;
+  const id = isSafeSourceId(rawId) ? rawId : `src_${fallbackIdx + 1}`;
   const kind = raw.kind === "remote" ? "remote" : "local";
   const rawName = typeof raw.name === "string" ? raw.name.trim().slice(0, 48) : "";
   const name = rawName || (kind === "remote" ? `Remote ${fallbackIdx + 1}` : `Local ${fallbackIdx + 1}`);
@@ -101,7 +113,7 @@ export function mergeSourcesPool(sources) {
   const seenEndpoints = new Set();
   const entries = [];
   const enabledErrors = [];
-  const statsById = {};
+  const statsById = Object.create(null);
   let duplicateCount = 0;
 
   for (const src of list) {
@@ -114,7 +126,7 @@ export function mergeSourcesPool(sources) {
         enabledErrors.push(Object.freeze({ sourceId: src.id, sourceName: src.name, ...err }));
       }
       for (const entry of parsed.entries) {
-        const key = `${entry.host.toLowerCase()}:${entry.port}`;
+        const key = `${canonicalizeEndpointHost(entry.host, entry.isIPv6)}:${entry.port}`;
         if (seenEndpoints.has(key)) {
           srcDuplicates++;
           duplicateCount++;
@@ -424,7 +436,95 @@ export function summarizeGrant(grant, nowMs, sources = []) {
   });
 }
 
+const EMPTY_SERVER = Object.freeze({
+  host: "",
+  wsPath: null,
+  uuid: "",
+  token: "",
+  hasProtocolA: false,
+  hasProtocolB: false,
+  hasKv: true,
+  hasUsage: false,
+  configOk: true,
+  configError: null,
+  relays: Object.freeze([])
+});
+
+const EMPTY_DIAG = Object.freeze({ loading: false, result: null, error: null });
+const EMPTY_USAGE = Object.freeze({ loading: false, data: null, error: null, updatedAt: null });
+const EMPTY_GRANTS = Object.freeze({
+  loading: false,
+  saving: false,
+  items: Object.freeze([]),
+  error: null
+});
+const EMPTY_DICT = Object.freeze(Object.create(null));
+
+function clearSessionFields(state, { auth = "unauthenticated", loginError = null } = {}) {
+  return {
+    ...state,
+    auth,
+    loginPending: false,
+    loginError,
+    server: EMPTY_SERVER,
+    savedForm: DEFAULT_FORM,
+    form: DEFAULT_FORM,
+    saving: false,
+    saveError: null,
+    configLoaded: false,
+    hasPublishedTemplate: false,
+    configError: null,
+    lastSavedAt: null,
+    diag: EMPTY_DIAG,
+    usage: EMPTY_USAGE,
+    grants: EMPTY_GRANTS,
+    previewGrantId: null,
+    qrTarget: null,
+    sourceModal: null,
+    syncingSourceIds: EMPTY_DICT,
+    sourceSyncErrors: EMPTY_DICT,
+    passModal: null
+  };
+}
+
 function deriveState(base) {
+  if (base.auth === "unauthenticated" || base.auth === "standalone") {
+    return Object.freeze({
+      ...base,
+      mergedPool: Object.freeze({
+        entries: Object.freeze([]),
+        errors: Object.freeze([]),
+        duplicateCount: 0,
+        statsById: EMPTY_DICT
+      }),
+      compiled: Object.freeze({ nodes: Object.freeze([]), plainText: "" }),
+      compiledTemplate: "",
+      visibleNodes: Object.freeze([]),
+      visiblePlainText: "",
+      dirty: false,
+      hasAnyProtocol: false,
+      previewGrantId: null,
+      previewGrant: null,
+      previewCapabilities: Object.freeze({
+        hasA: false,
+        hasB: false,
+        hasXhttp: false,
+        hasWs: false
+      }),
+      payloadLimits: Object.freeze({
+        configBytes: 0,
+        maxConfigBytes: MAX_CONFIG_JSON_BYTES,
+        templateBytes: 0,
+        maxFeedBytes: MAX_FEED_PAYLOAD_BYTES,
+        configTooLarge: false,
+        feedTooLarge: false
+      }),
+      payloadTooLarge: false,
+      canSave: false,
+      usageSummary: null
+    });
+  }
+
   const mergedPool = mergeSourcesPool(base.form.sources);
   const poolOpts = {
     entries: mergedPool.entries,
@@ -542,19 +642,7 @@ export function createInitialState({ isStandalonePages = false, origin = "" } = 
     origin,
     loginPending: false,
     loginError: null,
-    server: Object.freeze({
-      host: "",
-      wsPath: null,
-      uuid: "",
-      token: "",
-      hasProtocolA: false,
-      hasProtocolB: false,
-      hasKv: true,
-      hasUsage: false,
-      configOk: true,
-      configError: null,
-      relays: Object.freeze([])
-    }),
+    server: EMPTY_SERVER,
     savedForm: DEFAULT_FORM,
     form: DEFAULT_FORM,
     filters: Object.freeze({ protocol: "all", transport: "all" }),
@@ -564,14 +652,14 @@ export function createInitialState({ isStandalonePages = false, origin = "" } = 
     hasPublishedTemplate: false,
     configError: null,
     lastSavedAt: null,
-    diag: Object.freeze({ loading: false, result: null, error: null }),
-    usage: Object.freeze({ loading: false, data: null, error: null, updatedAt: null }),
-    grants: Object.freeze({ loading: false, saving: false, items: Object.freeze([]), error: null }),
+    diag: EMPTY_DIAG,
+    usage: EMPTY_USAGE,
+    grants: EMPTY_GRANTS,
     previewGrantId: null,
     qrTarget: null,
     sourceModal: null,
-    syncingSourceIds: Object.freeze({}),
-    sourceSyncErrors: Object.freeze({}),
+    syncingSourceIds: EMPTY_DICT,
+    sourceSyncErrors: EMPTY_DICT,
     passModal: null,
     toast: null
   });
@@ -580,11 +668,13 @@ export function createInitialState({ isStandalonePages = false, origin = "" } = 
 export function reduceState(state, command) {
   switch (command.type) {
     case "AUTH_STATUS_LOADED":
-      return deriveState({
-        ...state,
-        auth: command.authenticated ? "authenticated" : "unauthenticated",
-        loginError: null
-      });
+      return command.authenticated
+        ? deriveState({
+            ...state,
+            auth: "authenticated",
+            loginError: null
+          })
+        : deriveState(clearSessionFields(state, { auth: "unauthenticated", loginError: null }));
 
     case "LOGIN_STARTED":
       return deriveState({
@@ -608,23 +698,16 @@ export function reduceState(state, command) {
         loginError: command.error || "Sign in failed"
       });
 
+    case "SESSION_EXPIRED":
+      return deriveState(
+        clearSessionFields(state, {
+          auth: "unauthenticated",
+          loginError: command.error || "Session expired. Please sign in again."
+        })
+      );
+
     case "LOGOUT_SUCCEEDED":
-      return deriveState({
-        ...state,
-        auth: "unauthenticated",
-        configLoaded: false,
-        hasPublishedTemplate: false,
-        configError: null,
-        qrTarget: null,
-        sourceModal: null,
-        syncingSourceIds: Object.freeze({}),
-        sourceSyncErrors: Object.freeze({}),
-        passModal: null,
-        diag: Object.freeze({ loading: false, result: null, error: null }),
-        usage: Object.freeze({ loading: false, data: null, error: null, updatedAt: null }),
-        grants: Object.freeze({ loading: false, saving: false, items: Object.freeze([]), error: null }),
-        previewGrantId: null
-      });
+      return deriveState(clearSessionFields(state, { auth: "unauthenticated", loginError: null }));
 
     case "CONFIG_LOADED": {
       const server = Object.freeze({
@@ -687,7 +770,7 @@ export function reduceState(state, command) {
         saving: false,
         saveError: null,
         hasPublishedTemplate: true,
-        savedForm: state.form,
+        savedForm: command.savedForm || state.form,
         lastSavedAt: command.timestamp || Date.now()
       });
 
@@ -856,7 +939,7 @@ export function reduceState(state, command) {
         m.mode === "edit"
           ? state.form.sources.map((s) => (s.id === id ? nextItem : s))
           : [...state.form.sources, nextItem];
-      const nextErrors = { ...state.sourceSyncErrors };
+      const nextErrors = Object.assign(Object.create(null), state.sourceSyncErrors);
       delete nextErrors[id];
       return deriveState({
         ...state,
@@ -906,7 +989,7 @@ export function reduceState(state, command) {
 
     case "SOURCE_DELETED": {
       const nextSources = state.form.sources.filter((s) => s.id !== command.sourceId);
-      const nextErrors = { ...state.sourceSyncErrors };
+      const nextErrors = Object.assign(Object.create(null), state.sourceSyncErrors);
       delete nextErrors[command.sourceId];
       return deriveState({
         ...state,
@@ -923,14 +1006,18 @@ export function reduceState(state, command) {
     case "SOURCE_SYNC_STARTED":
       return deriveState({
         ...state,
-        syncingSourceIds: Object.freeze({ ...state.syncingSourceIds, [command.sourceId]: true }),
-        sourceSyncErrors: Object.freeze({ ...state.sourceSyncErrors, [command.sourceId]: null })
+        syncingSourceIds: Object.freeze(
+          Object.assign(Object.create(null), state.syncingSourceIds, { [command.sourceId]: true })
+        ),
+        sourceSyncErrors: Object.freeze(
+          Object.assign(Object.create(null), state.sourceSyncErrors, { [command.sourceId]: null })
+        )
       });
 
     case "SOURCE_SYNC_SUCCEEDED": {
-      const nextSyncing = { ...state.syncingSourceIds };
+      const nextSyncing = Object.assign(Object.create(null), state.syncingSourceIds);
       delete nextSyncing[command.sourceId];
-      const nextErrors = { ...state.sourceSyncErrors };
+      const nextErrors = Object.assign(Object.create(null), state.sourceSyncErrors);
       delete nextErrors[command.sourceId];
       return deriveState({
         ...state,
@@ -956,15 +1043,16 @@ export function reduceState(state, command) {
     }
 
     case "SOURCE_SYNC_FAILED": {
-      const nextSyncing = { ...state.syncingSourceIds };
+      const nextSyncing = Object.assign(Object.create(null), state.syncingSourceIds);
       delete nextSyncing[command.sourceId];
       return deriveState({
         ...state,
         syncingSourceIds: Object.freeze(nextSyncing),
-        sourceSyncErrors: Object.freeze({
-          ...state.sourceSyncErrors,
-          [command.sourceId]: command.error || "Sync failed"
-        })
+        sourceSyncErrors: Object.freeze(
+          Object.assign(Object.create(null), state.sourceSyncErrors, {
+            [command.sourceId]: command.error || "Sync failed"
+          })
+        )
       });
     }
 

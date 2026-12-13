@@ -1,6 +1,6 @@
 import { generateSampleEndpoints, importPreferredText, mergePreferredTexts } from "../core/address.js";
 import { buildFeedUrl } from "../core/compiler.js";
-import { renderQrSvg } from "../core/qr.js";
+import { renderQrData } from "../core/qr.js";
 import {
   buildGrantUpsertPayload,
   buildSaveConfig,
@@ -13,9 +13,13 @@ import {
 
 const MAX_IMPORT_FILE_BYTES = 1024 * 1024;
 
-const pathname = window.location.pathname.replace(/\/+$/, "") || "";
-const apiBase = pathname.endsWith("/admin") ? `${pathname}/api` : "/admin/api";
-const isStandalonePages = window.location.hostname.includes("github.io");
+const normalizedPath = `/${window.location.pathname.replace(/^\/+|\/+$/g, "")}`;
+const apiBase =
+  /^\/(?!\/)/.test(normalizedPath) && normalizedPath.endsWith("/admin")
+    ? `${normalizedPath}/api`
+    : "/admin/api";
+const hostLower = window.location.hostname.toLowerCase();
+const isStandalonePages = hostLower === "github.io" || hostLower.endsWith(".github.io");
 
 const store = createStore(
   createInitialState({
@@ -146,6 +150,7 @@ const FILTER_FIELDS = [
   ["transport", dom.filterTransport]
 ];
 
+let authEpoch = 0;
 let toastSeq = 0;
 let toastTimer = null;
 let lastRenderedDiag = null;
@@ -158,6 +163,19 @@ let lastRenderedPassSourcesSig = null;
 let lastRenderedPreviewGrants = null;
 let lastRenderedRawText = null;
 let lastRenderedQrUri = null;
+
+function resetRenderCaches() {
+  lastRenderedDiag = null;
+  lastRenderedUsageKey = null;
+  lastRenderedSourcesTuple = null;
+  lastRenderedGrantsKey = null;
+  lastRenderedGrantsSources = null;
+  lastRenderedHasKv = null;
+  lastRenderedPassSourcesSig = null;
+  lastRenderedPreviewGrants = null;
+  lastRenderedRawText = null;
+  lastRenderedQrUri = null;
+}
 
 function notify(message) {
   const id = ++toastSeq;
@@ -181,7 +199,12 @@ async function copyText(text, successLabel) {
 
 async function requestJson(path, init) {
   try {
-    const res = await fetch(`${apiBase}${path}`, init);
+    const targetUrl = new URL(`${apiBase}${path}`, window.location.origin);
+    if (targetUrl.origin !== window.location.origin) {
+      return { ok: false, status: 0, data: null, networkError: true };
+    }
+    const headers = { ...(init?.headers || {}), "x-edgepage-req": "1" };
+    const res = await fetch(`${targetUrl.pathname}${targetUrl.search}`, { ...init, headers });
     const text = await res.text();
     let data = null;
     if (text) {
@@ -190,6 +213,10 @@ async function requestJson(path, init) {
       } catch {
         data = null;
       }
+    }
+    if ((res.status === 401 || res.status === 403) && path !== "/login" && path !== "/status") {
+      authEpoch++;
+      store.dispatch({ type: "SESSION_EXPIRED", error: "Session expired. Please sign in again." });
     }
     return { ok: res.ok && Boolean(data?.ok), status: res.status, data, networkError: false };
   } catch {
@@ -301,6 +328,9 @@ async function fetchNormalizedRemoteSource(rawUrl) {
   if (!res.ok || typeof res.data?.text !== "string") {
     return { ok: false, error: formatFetchError(res) };
   }
+  if (res.data.text.includes("\0")) {
+    return { ok: false, error: "Remote source contains invalid binary data" };
+  }
   const imported = importPreferredText(res.data.text);
   if (imported.entries.length === 0) {
     return { ok: false, error: "No valid endpoints found at remote URL" };
@@ -316,6 +346,9 @@ async function fetchNormalizedRemoteSource(rawUrl) {
 async function fetchIntoSourceModal() {
   const modal = store.getSnapshot().sourceModal;
   if (!modal || modal.fetching) return;
+  const reqEpoch = authEpoch;
+  const modalMode = modal.mode;
+  const modalId = modal.id;
   const rawUrl = dom.sourceUrl.value.trim();
   store.dispatch({ type: "SOURCE_MODAL_FIELD_CHANGED", field: "url", value: dom.sourceUrl.value });
   if (!isValidRemoteSourceUrl(rawUrl)) {
@@ -324,12 +357,13 @@ async function fetchIntoSourceModal() {
   }
   store.dispatch({ type: "SOURCE_MODAL_FETCH_STARTED" });
   const result = await fetchNormalizedRemoteSource(rawUrl);
+  if (reqEpoch !== authEpoch) return;
+  const latest = store.getSnapshot().sourceModal;
+  if (!latest || latest.mode !== modalMode || latest.id !== modalId) return;
   if (!result.ok) {
     store.dispatch({ type: "SOURCE_MODAL_FETCH_FAILED", error: result.error });
     return;
   }
-  const latest = store.getSnapshot().sourceModal;
-  if (!latest) return;
   const mode = dom.sourceAppendMode.checked ? "append" : "replace";
   const merged = mergePreferredTexts(latest.rawText, result.rawText, mode);
   store.dispatch({
@@ -343,8 +377,10 @@ async function fetchIntoSourceModal() {
 }
 
 async function syncSource(source, silent = false) {
+  const reqEpoch = authEpoch;
   store.dispatch({ type: "SOURCE_SYNC_STARTED", sourceId: source.id });
   const result = await fetchNormalizedRemoteSource(source.url);
+  if (reqEpoch !== authEpoch) return false;
   if (!result.ok) {
     store.dispatch({ type: "SOURCE_SYNC_FAILED", sourceId: source.id, error: result.error });
     if (!silent) notify(`${source.name}: ${result.error}`);
@@ -362,12 +398,14 @@ async function syncSource(source, silent = false) {
 }
 
 async function syncAllRemoteSources() {
+  const reqEpoch = authEpoch;
   const snap = store.getSnapshot();
   const remoteSources = snap.form.sources.filter(
     (s) => s.kind === "remote" && s.url && !snap.syncingSourceIds[s.id]
   );
   if (remoteSources.length === 0) return;
   const results = await Promise.all(remoteSources.map((s) => syncSource(s, true)));
+  if (reqEpoch !== authEpoch) return;
   const okCount = results.filter(Boolean).length;
   notify(
     okCount === remoteSources.length
@@ -799,13 +837,35 @@ function renderQrModal(qrTarget) {
 
   setVisible(dom.qrModal, Boolean(nextUri));
   if (!nextUri) {
-    dom.qrSvgHost.innerHTML = "";
+    dom.qrUriInput.value = "";
+    dom.qrSvgHost.replaceChildren();
     return;
   }
   dom.qrTitle.textContent = qrTarget.label;
   dom.qrUriInput.value = nextUri;
-  const svg = renderQrSvg(nextUri);
-  dom.qrSvgHost.innerHTML = svg || "<p class='muted'>URL too long for QR code</p>";
+  const qrData = renderQrData(nextUri);
+  if (!qrData) {
+    const msg = document.createElement("p");
+    msg.className = "muted";
+    msg.textContent = "URL too long for QR code";
+    dom.qrSvgHost.replaceChildren(msg);
+    return;
+  }
+  const svgNs = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(svgNs, "svg");
+  svg.setAttribute("viewBox", `0 0 ${qrData.total} ${qrData.total}`);
+  svg.setAttribute("shape-rendering", "crispEdges");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "QR Code");
+  const bg = document.createElementNS(svgNs, "rect");
+  bg.setAttribute("width", String(qrData.total));
+  bg.setAttribute("height", String(qrData.total));
+  bg.setAttribute("fill", "#ffffff");
+  const path = document.createElementNS(svgNs, "path");
+  path.setAttribute("d", qrData.pathD);
+  path.setAttribute("fill", "#000000");
+  svg.append(bg, path);
+  dom.qrSvgHost.replaceChildren(svg);
 }
 
 function renderPasses(snapshot) {
@@ -1058,6 +1118,19 @@ function renderSourceModal(snapshot) {
   dom.sourceSaveBtn.textContent = isEdit ? "Save Source" : "Add Source";
 }
 
+function clearSensitiveDom() {
+  resetRenderCaches();
+  dom.rawNodesView.value = "";
+  dom.qrUriInput.value = "";
+  dom.qrSvgHost.replaceChildren();
+  dom.passesList.replaceChildren();
+  dom.sourcesList.replaceChildren();
+  dom.diagList.replaceChildren();
+  setVisible(dom.qrModal, false);
+  setVisible(dom.sourceModal, false);
+  setVisible(dom.passModal, false);
+}
+
 function render(snapshot) {
   setVisible(dom.checkingView, snapshot.auth === "checking");
   setVisible(dom.standaloneView, snapshot.auth === "standalone");
@@ -1068,6 +1141,7 @@ function render(snapshot) {
   dom.toast.classList.toggle("show", Boolean(snapshot.toast));
 
   if (snapshot.auth === "unauthenticated") {
+    clearSensitiveDom();
     setVisible(dom.loginError, Boolean(snapshot.loginError));
     dom.loginError.textContent = snapshot.loginError || "";
     dom.loginBtn.disabled = snapshot.loginPending;
@@ -1075,7 +1149,10 @@ function render(snapshot) {
     return;
   }
 
-  if (snapshot.auth !== "authenticated") return;
+  if (snapshot.auth !== "authenticated") {
+    clearSensitiveDom();
+    return;
+  }
 
   renderUsage(snapshot);
   renderShellStatus(snapshot);
@@ -1089,8 +1166,10 @@ function render(snapshot) {
 }
 
 async function fetchGrants() {
+  const reqEpoch = authEpoch;
   store.dispatch({ type: "GRANTS_LOAD_STARTED" });
   const res = await requestJson("/grants");
+  if (reqEpoch !== authEpoch) return;
   if (!res.ok) {
     store.dispatch({
       type: "GRANTS_LOAD_FAILED",
@@ -1102,12 +1181,14 @@ async function fetchGrants() {
 }
 
 async function submitGrantMutation(body, successMsg, closeModal) {
+  const reqEpoch = authEpoch;
   store.dispatch({ type: "GRANT_MUTATION_STARTED" });
   const res = await requestJson("/grants", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body)
   });
+  if (reqEpoch !== authEpoch) return;
   if (!res.ok) {
     store.dispatch({
       type: "GRANT_MUTATION_FAILED",
@@ -1126,8 +1207,10 @@ async function submitGrantMutation(body, successMsg, closeModal) {
 }
 
 async function fetchUsage(refresh = false) {
+  const reqEpoch = authEpoch;
   store.dispatch({ type: "USAGE_STARTED" });
   const res = await requestJson(refresh ? "/usage?refresh=1" : "/usage");
+  if (reqEpoch !== authEpoch) return;
   if (!res.ok) {
     store.dispatch({
       type: "USAGE_FAILED",
@@ -1145,7 +1228,9 @@ async function fetchUsage(refresh = false) {
 }
 
 async function fetchConfig() {
+  const reqEpoch = authEpoch;
   const res = await requestJson("/config");
+  if (reqEpoch !== authEpoch) return;
   if (!res.ok) {
     store.dispatch({
       type: "CONFIG_LOAD_FAILED",
@@ -1171,10 +1256,13 @@ async function bootstrap() {
   render(store.getSnapshot());
   if (isStandalonePages) return;
 
+  const reqEpoch = authEpoch;
   const res = await requestJson("/status");
+  if (reqEpoch !== authEpoch) return;
   const authenticated = Boolean(res.status === 200 && res.data?.authenticated);
   if (authenticated) {
     await fetchConfig();
+    if (reqEpoch !== authEpoch) return;
   }
   store.dispatch({ type: "AUTH_STATUS_LOADED", authenticated });
 }
@@ -1189,6 +1277,7 @@ dom.loginForm.addEventListener("submit", async (e) => {
   });
   if (res.ok) {
     dom.loginPassword.value = "";
+    authEpoch++;
     await fetchConfig();
     store.dispatch({ type: "LOGIN_SUCCEEDED" });
     notify("Signed in");
@@ -1202,14 +1291,17 @@ dom.loginForm.addEventListener("submit", async (e) => {
 });
 
 dom.logoutBtn.addEventListener("click", async () => {
-  await requestJson("/logout", { method: "POST" });
+  authEpoch++;
+  const res = await requestJson("/logout", { method: "POST" });
   store.dispatch({ type: "LOGOUT_SUCCEEDED" });
-  notify("Signed out");
+  notify(res.ok ? "Signed out" : "Signed out locally (server unreachable)");
 });
 
 dom.diagBtn.addEventListener("click", async () => {
+  const reqEpoch = authEpoch;
   store.dispatch({ type: "DIAG_STARTED" });
   const res = await requestJson("/diag", { method: "POST" });
+  if (reqEpoch !== authEpoch) return;
   if (!res.ok) {
     store.dispatch({
       type: "DIAG_FAILED",
@@ -1279,6 +1371,11 @@ dom.sourceRawText.addEventListener("paste", (e) => {
   }
   const pasted = e.clipboardData?.getData("text/plain") || "";
   if (!pasted) return;
+  if (pasted.length > MAX_IMPORT_FILE_BYTES || pasted.includes("\0")) {
+    e.preventDefault();
+    notify("Pasted text exceeds 1 MiB or contains invalid binary data");
+    return;
+  }
   const imported = importPreferredText(pasted);
   if (!imported.isCsv || imported.entries.length === 0) return;
 
@@ -1374,17 +1471,20 @@ dom.distributionForm.addEventListener("submit", async (e) => {
   const snap = store.getSnapshot();
   if (!snap.canSave) return;
 
+  const reqEpoch = authEpoch;
+  const submittedForm = snap.form;
   store.dispatch({ type: "SAVE_STARTED" });
   const res = await requestJson("/save", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      config: buildSaveConfig(snap.form),
+      config: buildSaveConfig(submittedForm),
       templates: { default: snap.compiledTemplate }
     })
   });
+  if (reqEpoch !== authEpoch) return;
   if (res.ok) {
-    store.dispatch({ type: "SAVE_SUCCEEDED", timestamp: res.data.timestamp });
+    store.dispatch({ type: "SAVE_SUCCEEDED", savedForm: submittedForm, timestamp: res.data.timestamp });
     notify("Saved");
   } else {
     store.dispatch({

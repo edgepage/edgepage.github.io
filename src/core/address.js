@@ -1,4 +1,5 @@
 const DOMAIN_LABEL_RE = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
+const NUMERIC_OR_HEX_LABEL_RE = /^(?:0x[0-9a-f]+|\d+)$/i;
 
 export function isValidIPv4(input) {
   const parts = input.split(".");
@@ -44,6 +45,8 @@ export function isValidHostname(input) {
   for (const label of labels) {
     if (!DOMAIN_LABEL_RE.test(label)) return false;
   }
+  // Reject non-canonical numeric/hex/octal IPv4 forms (e.g., 0177.0.0.1, 0x7f.0.0.1, 127.1, 2130706433).
+  if (NUMERIC_OR_HEX_LABEL_RE.test(labels[labels.length - 1])) return false;
   return true;
 }
 
@@ -57,7 +60,7 @@ export function formatEndpointHost(host, isIPv6) {
   return isIPv6 ? `[${host}]` : host;
 }
 
-function isUnusableIPv6(input) {
+function expandIPv6Words(input) {
   const parts = input.split("::");
   const left = parts[0] ? parts[0].split(":") : [];
   const right = parts.length === 2 && parts[1] ? parts[1].split(":") : [];
@@ -65,12 +68,31 @@ function isUnusableIPv6(input) {
     parts.length === 2
       ? [...left, ...Array(8 - (left.length + right.length)).fill("0"), ...right]
       : left;
-  if (groups.length !== 8) return false;
-  for (let i = 0; i < 7; i++) {
-    if (parseInt(groups[i], 16) !== 0) return false;
+  if (groups.length !== 8) return null;
+  return groups.map((g) => parseInt(g, 16));
+}
+
+export function canonicalizeEndpointHost(host, isIPv6) {
+  if (!isIPv6) return String(host || "").toLowerCase();
+  const words = expandIPv6Words(host);
+  return words ? words.map((w) => w.toString(16)).join(":") : String(host || "").toLowerCase();
+}
+
+function isUnusableIPv6(input) {
+  const words = expandIPv6Words(input);
+  if (!words) return false;
+  const prefixZero5 = words[0] === 0 && words[1] === 0 && words[2] === 0 && words[3] === 0 && words[4] === 0;
+  if (!prefixZero5) return false;
+  // Unspecified (::) and loopback (::1)
+  if (words[5] === 0 && words[6] === 0 && (words[7] === 0 || words[7] === 1)) {
+    return true;
   }
-  const last = parseInt(groups[7], 16);
-  return last === 0 || last === 1;
+  // IPv4-compatible (::/96) and IPv4-mapped (::ffff:0:0/96) carrying 0.0.0.0/8 or 127.0.0.0/8
+  if (words[5] === 0 || words[5] === 0xffff) {
+    const hiOctet = (words[6] >> 8) & 0xff;
+    return hiOctet === 0 || hiOctet === 127;
+  }
+  return false;
 }
 
 function isUnusableEndpointHost(host, isIPv6) {
@@ -141,7 +163,7 @@ export function parseEndpointSpec(rawSpec) {
 
 export function parsePreferredLines(rawText) {
   const text = typeof rawText === "string" ? rawText : "";
-  const lines = text.split(/\r?\n/);
+  const lines = text.split(/\r\n|\r|\n/);
   const entries = [];
   const errors = [];
 
@@ -229,7 +251,7 @@ function extractCsvLabel(cells, afterIndex) {
 
 export function importPreferredText(rawText) {
   const text = (typeof rawText === "string" ? rawText : "").replace(/^\uFEFF/, "");
-  const lines = text.split(/\r?\n/);
+  const lines = text.split(/\r\n|\r|\n/);
   const deduped = [];
   const seenEndpoints = new Set();
   let skippedRows = 0;
@@ -277,7 +299,7 @@ export function importPreferredText(rawText) {
       item = { ...ep, remark: extractCsvLabel(cells, epIdx) };
     }
 
-    const dedupKey = `${item.host.toLowerCase()}:${item.port}`;
+    const dedupKey = `${canonicalizeEndpointHost(item.host, item.isIPv6)}:${item.port}`;
     if (seenEndpoints.has(dedupKey)) continue;
     seenEndpoints.add(dedupKey);
     deduped.push(item);
@@ -422,7 +444,7 @@ export function generateSampleEndpoints({
 
 export function mergePreferredTexts(existingText, incomingText, mode = "replace") {
   const incomingLines = (typeof incomingText === "string" ? incomingText : "")
-    .split(/\r?\n/)
+    .split(/\r\n|\r|\n/)
     .map((s) => s.trim())
     .filter(Boolean);
 
@@ -434,7 +456,7 @@ export function mergePreferredTexts(existingText, incomingText, mode = "replace"
   }
 
   const existingLines = (typeof existingText === "string" ? existingText : "")
-    .split(/\r?\n/)
+    .split(/\r\n|\r|\n/)
     .map((s) => s.trim())
     .filter(Boolean);
 
@@ -446,14 +468,16 @@ export function mergePreferredTexts(existingText, incomingText, mode = "replace"
   }
 
   const seen = new Set(
-    parsePreferredLines(existingText).entries.map((entry) => `${entry.host.toLowerCase()}:${entry.port}`)
+    parsePreferredLines(existingText).entries.map(
+      (entry) => `${canonicalizeEndpointHost(entry.host, entry.isIPv6)}:${entry.port}`
+    )
   );
   const appended = [];
 
   for (const line of incomingLines) {
     const parsed = parsePreferredLines(line).entries[0];
     if (!parsed) continue;
-    const key = `${parsed.host.toLowerCase()}:${parsed.port}`;
+    const key = `${canonicalizeEndpointHost(parsed.host, parsed.isIPv6)}:${parsed.port}`;
     if (seen.has(key)) continue;
     seen.add(key);
     appended.push(line);
