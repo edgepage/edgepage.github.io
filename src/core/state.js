@@ -114,16 +114,19 @@ export function normalizeRelayItem(raw, fallbackIdx = 0) {
   if (!raw || typeof raw !== "object") return null;
   const rawId = typeof raw.id === "string" ? raw.id.trim() : "";
   const id = isSafeSourceId(rawId) ? rawId : `relay_${fallbackIdx + 1}`;
-  const kind = raw.kind === "socks5" || !raw.kind ? "socks5" : String(raw.kind).trim().toLowerCase();
+  const rawKind = typeof raw.kind === "string" ? raw.kind.trim().toLowerCase() : "";
+  const kind = rawKind === "proxy" ? "proxy" : "socks5";
   const rawHostname = typeof raw.hostname === "string" ? raw.hostname.trim() : "";
   const hostname = rawHostname.startsWith("[") && rawHostname.endsWith("]")
     ? rawHostname.slice(1, -1)
     : rawHostname;
+  const defaultPort = kind === "proxy" ? 443 : 1080;
   const portNum = Number(raw.port);
-  const port = Number.isInteger(portNum) && portNum >= 1 && portNum <= 65535 ? portNum : (portNum || 1080);
-  const user = typeof raw.user === "string" ? raw.user.trim() : "";
-  const pass = typeof raw.pass === "string" ? raw.pass : "";
-  const hasAuth = Boolean(raw.hasAuth || pass);
+  const port = Number.isInteger(portNum) && portNum >= 1 && portNum <= 65535 ? portNum : (portNum || defaultPort);
+  const isProxy = kind === "proxy";
+  const user = isProxy ? null : (typeof raw.user === "string" ? raw.user.trim() : "");
+  const pass = isProxy ? "" : (typeof raw.pass === "string" ? raw.pass : "");
+  const hasAuth = isProxy ? false : Boolean(raw.hasAuth || pass);
 
   return Object.freeze({
     id,
@@ -178,9 +181,10 @@ function relaysEqual(listA, listB) {
   return true;
 }
 
-function relayHostKey(hostname, port) {
+function relayHostKey(hostname, port, kind) {
   const h = typeof hostname === "string" ? hostname.trim().replace(/^\[|\]$/g, "").toLowerCase() : "";
-  const p = Number(port) || 1080;
+  const defaultPort = kind === "proxy" ? 443 : 1080;
+  const p = Number(port) || defaultPort;
   return `${h}:${p}`;
 }
 
@@ -249,13 +253,22 @@ export function buildSaveConfig(form) {
       rawText: s.rawText,
       ...(s.updatedAt > 0 ? { updatedAt: s.updatedAt } : {})
     })),
-    relays: (form?.relays || []).map((r) => ({
-      kind: r.kind || "socks5",
-      hostname: r.hostname,
-      port: r.port,
-      ...(r.user ? { user: r.user } : {}),
-      ...(r.pass ? { pass: r.pass } : {})
-    }))
+    relays: (form?.relays || []).map((r) => {
+      if (r.kind === "proxy") {
+        return {
+          kind: "proxy",
+          hostname: (r.hostname || "").trim(),
+          port: Number(r.port)
+        };
+      }
+      return {
+        kind: r.kind || "socks5",
+        hostname: r.hostname,
+        port: r.port,
+        ...(r.user ? { user: r.user } : {}),
+        ...(r.pass ? { pass: r.pass } : {})
+      };
+    })
   };
 }
 
@@ -402,15 +415,16 @@ function createRelayModalState(relay = null) {
       error: null
     });
   }
+  const isProxy = relay.kind === "proxy";
   return Object.freeze({
     mode: "edit",
     id: relay.id,
-    kind: relay.kind || "socks5",
+    kind: isProxy ? "proxy" : "socks5",
     hostname: relay.hostname || "",
-    port: String(relay.port || 1080),
-    user: relay.user || "",
-    pass: relay.pass || "",
-    hasAuth: Boolean(relay.hasAuth),
+    port: String(relay.port || (isProxy ? 443 : 1080)),
+    user: isProxy ? "" : (relay.user || ""),
+    pass: isProxy ? "" : (relay.pass || ""),
+    hasAuth: isProxy ? false : Boolean(relay.hasAuth),
     error: null
   });
 }
@@ -847,33 +861,39 @@ export function reduceState(state, command) {
       const serverRelayMap = new Map();
       for (const s of serverRelays) {
         if (s && s.hostname) {
-          serverRelayMap.set(relayHostKey(s.hostname, s.port), s);
+          serverRelayMap.set(relayHostKey(s.hostname, s.port, s.kind), s);
         }
       }
 
       let incomingRelays;
       if (Array.isArray(rawCfg?.relays) && rawCfg.relays.length > 0) {
         incomingRelays = rawCfg.relays.map((r) => {
-          const match = serverRelayMap.get(relayHostKey(r?.hostname, r?.port));
-          const user = (typeof r?.user === "string" && r.user.trim()) || (typeof match?.user === "string" && match.user.trim()) || "";
+          const match = serverRelayMap.get(relayHostKey(r?.hostname, r?.port, r?.kind));
+          const isProxy = (r?.kind || match?.kind) === "proxy";
+          const user = isProxy
+            ? null
+            : (typeof r?.user === "string" && r.user.trim()) || (typeof match?.user === "string" && match.user.trim()) || "";
           return {
             ...(match || {}),
             ...r,
             user,
-            hasAuth: Boolean(r?.hasAuth || r?.pass || match?.hasAuth || match?.pass)
+            hasAuth: isProxy ? false : Boolean(r?.hasAuth || r?.pass || match?.hasAuth || match?.pass)
           };
         });
       } else if (serverRelays.length > 0) {
         incomingRelays = serverRelays.map((s) => {
-          const key = relayHostKey(s?.hostname, s?.port);
+          const key = relayHostKey(s?.hostname, s?.port, s?.kind);
           const match = Array.isArray(rawCfg?.relays)
-            ? rawCfg.relays.find((r) => relayHostKey(r?.hostname, r?.port) === key)
+            ? rawCfg.relays.find((r) => relayHostKey(r?.hostname, r?.port, r?.kind) === key)
             : null;
-          const user = (typeof match?.user === "string" && match.user.trim()) || (typeof s?.user === "string" && s.user.trim()) || "";
+          const isProxy = (s?.kind || match?.kind) === "proxy";
+          const user = isProxy
+            ? null
+            : (typeof match?.user === "string" && match.user.trim()) || (typeof s?.user === "string" && s.user.trim()) || "";
           return {
             ...s,
             user,
-            hasAuth: Boolean(s?.hasAuth || s?.pass || match?.hasAuth || match?.pass)
+            hasAuth: isProxy ? false : Boolean(s?.hasAuth || s?.pass || match?.hasAuth || match?.pass)
           };
         });
       } else if (Array.isArray(rawCfg?.relays)) {
@@ -926,7 +946,7 @@ export function reduceState(state, command) {
       const savedRelays = submitted.map((r) =>
         Object.freeze({
           ...r,
-          hasAuth: Boolean(r.hasAuth || r.pass),
+          hasAuth: r.kind === "proxy" ? false : Boolean(r.hasAuth || r.pass),
           pass: ""
         })
       );
@@ -937,7 +957,11 @@ export function reduceState(state, command) {
       const currentRelays = state.form.relays.map((r) => {
         const matchingSubmitted = submitted.find((s) => s.id === r.id);
         if (matchingSubmitted && matchingSubmitted.pass === r.pass) {
-          return Object.freeze({ ...r, hasAuth: Boolean(r.hasAuth || r.pass), pass: "" });
+          return Object.freeze({
+            ...r,
+            hasAuth: r.kind === "proxy" ? false : Boolean(r.hasAuth || r.pass),
+            pass: ""
+          });
         }
         return r;
       });
@@ -1243,16 +1267,30 @@ export function reduceState(state, command) {
         relayModal: createRelayModalState(command.relay || null)
       });
 
-    case "RELAY_MODAL_FIELD_CHANGED":
+    case "RELAY_MODAL_FIELD_CHANGED": {
       if (!state.relayModal) return state;
+      const nextModal = {
+        ...state.relayModal,
+        [command.field]: command.value,
+        error: null
+      };
+      if (command.field === "kind") {
+        const nextKind = command.value === "proxy" ? "proxy" : "socks5";
+        const currentPort = String(state.relayModal.port ?? "").trim();
+        let nextPort = currentPort;
+        if (nextKind === "proxy" && (!currentPort || currentPort === "1080")) {
+          nextPort = "443";
+        } else if (nextKind === "socks5" && (!currentPort || currentPort === "443")) {
+          nextPort = "1080";
+        }
+        nextModal.kind = nextKind;
+        nextModal.port = nextPort;
+      }
       return deriveState({
         ...state,
-        relayModal: Object.freeze({
-          ...state.relayModal,
-          [command.field]: command.value,
-          error: null
-        })
+        relayModal: Object.freeze(nextModal)
       });
+    }
 
     case "RELAY_MODAL_SAVED": {
       const m = state.relayModal;
@@ -1287,14 +1325,15 @@ export function reduceState(state, command) {
         });
       }
       const id = m.mode === "edit" && m.id ? m.id : nextUniqueRelayId(state.form.relays);
+      const isProxy = m.kind === "proxy";
       const nextItem = normalizeRelayItem({
         id,
-        kind: m.kind || "socks5",
+        kind: isProxy ? "proxy" : "socks5",
         hostname: cleanHost,
         port: portNum,
-        user: m.user,
-        pass: m.pass,
-        hasAuth: Boolean(m.hasAuth || m.pass)
+        user: isProxy ? null : m.user,
+        pass: isProxy ? "" : m.pass,
+        hasAuth: isProxy ? false : Boolean(m.hasAuth || m.pass)
       });
       const nextRelays =
         m.mode === "edit"

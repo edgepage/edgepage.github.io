@@ -456,6 +456,7 @@
               <label for="relay-kind">Protocol</label>
               <select id="relay-kind">
                 <option value="socks5">SOCKS5</option>
+                <option value="proxy">TCP Proxy (Port Forward)</option>
               </select>
             </div>
             <div class="field">
@@ -469,7 +470,7 @@
             <input type="text" id="relay-hostname" maxlength="253" placeholder="e.g. 1.2.3.4 or relay.example.com" required>
           </div>
 
-          <div class="form-grid">
+          <div id="relay-auth-fields" class="form-grid">
             <div class="field">
               <label for="relay-user">Username (Optional)</label>
               <input type="text" id="relay-user" maxlength="64" placeholder="Optional">

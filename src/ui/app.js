@@ -155,6 +155,7 @@ const dom = {
   relayKind: document.getElementById("relay-kind"),
   relayPort: document.getElementById("relay-port"),
   relayHostname: document.getElementById("relay-hostname"),
+  relayAuthFields: document.getElementById("relay-auth-fields"),
   relayUser: document.getElementById("relay-user"),
   relayPass: document.getElementById("relay-pass"),
   relayDeleteBtn: document.getElementById("relay-delete-btn"),
@@ -1165,9 +1166,10 @@ function renderRelays(snapshot) {
       const titleLine = document.createElement("div");
       titleLine.className = "pass-title-line";
 
+      const isProxy = relay.kind === "proxy";
       const chip = document.createElement("span");
       chip.className = "status-chip is-ok mono";
-      chip.textContent = (relay.kind || "socks5").toUpperCase();
+      chip.textContent = isProxy ? "PROXY" : "SOCKS5";
 
       const hostEl = document.createElement("span");
       hostEl.className = "pass-label mono";
@@ -1183,7 +1185,12 @@ function renderRelays(snapshot) {
       hopBadge.textContent = `Hop #${idx + 1}`;
       metaLine.append(hopBadge);
 
-      if (relay.user || relay.hasAuth) {
+      if (isProxy) {
+        const pfBadge = document.createElement("span");
+        pfBadge.className = "badge";
+        pfBadge.textContent = "Port Forward";
+        metaLine.append(pfBadge);
+      } else if (relay.user || relay.hasAuth) {
         const authBadge = document.createElement("span");
         authBadge.className = "badge";
         authBadge.textContent = relay.user ? `Auth: ${relay.user}` : "Auth: Yes";
@@ -1241,15 +1248,19 @@ function renderRelayModal(snapshot) {
   if (!modal) return;
 
   const isEdit = modal.mode === "edit";
+  const isProxy = modal.kind === "proxy";
   dom.relayModalTitle.textContent = isEdit ? "Edit Upstream Relay" : "Add Upstream Relay";
 
   if (dom.relayKind.value !== modal.kind) {
     dom.relayKind.value = modal.kind || "socks5";
   }
+  dom.relayPort.placeholder = isProxy ? "443" : "1080";
   syncInput(dom.relayHostname, modal.hostname);
   syncInput(dom.relayPort, modal.port);
   syncInput(dom.relayUser, modal.user);
   syncInput(dom.relayPass, modal.pass);
+
+  setVisible(dom.relayAuthFields, !isProxy);
 
   dom.relayPass.placeholder = modal.hasAuth ? "••••••••" : "Optional";
 

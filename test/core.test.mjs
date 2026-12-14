@@ -1169,3 +1169,140 @@ test("upstream relays: CONFIG_LOADED username preservation and MAX_RELAYS = 8 co
   assert.equal(snap.form.relays.length, 8);
   assert.equal(snap.form.relays[7].port, 1081);
 });
+
+test("upstream relays: TCP proxy (Port Forward) normalization, default port switching, and payload sanitization", () => {
+  // 1. Data normalization
+  assert.equal(normalizeRelayItem(null), null);
+  const p1 = normalizeRelayItem({ hostname: "proxy1.corp", kind: "proxy" });
+  assert.equal(p1.id, "relay_1");
+  assert.equal(p1.kind, "proxy");
+  assert.equal(p1.hostname, "proxy1.corp");
+  assert.equal(p1.port, 443);
+  assert.equal(p1.user, null);
+  assert.equal(p1.pass, "");
+  assert.equal(p1.hasAuth, false);
+
+  // Raw input with port, auth fields, and uppercase kind
+  const p2 = normalizeRelayItem({
+    id: "custom_proxy",
+    kind: "PROXY",
+    hostname: "[2001:db8::2]",
+    port: 8443,
+    user: "operator",
+    pass: "pass123",
+    hasAuth: true
+  });
+  assert.equal(p2.id, "custom_proxy");
+  assert.equal(p2.kind, "proxy");
+  assert.equal(p2.hostname, "2001:db8::2");
+  assert.equal(p2.port, 8443);
+  assert.equal(p2.user, null);
+  assert.equal(p2.pass, "");
+  assert.equal(p2.hasAuth, false);
+
+  // SOCKS5 default port fallback when port omitted
+  const s1 = normalizeRelayItem({ hostname: "socks1.corp", kind: "socks5" });
+  assert.equal(s1.port, 1080);
+  assert.equal(s1.user, "");
+
+  // 2. Modal state & intelligent default port switching
+  const store = createStore(createInitialState({ origin: "https://relay.example" }));
+  store.dispatch({ type: "AUTH_STATUS_LOADED", authenticated: true });
+  store.dispatch({
+    type: "CONFIG_LOADED",
+    server: { host: "relay.example", hasKv: true, relays: [] },
+    config: { sources: [] }
+  });
+
+  // Open modal for new relay: default is socks5 / 1080
+  store.dispatch({ type: "RELAY_MODAL_OPENED", relay: null });
+  let snap = store.getSnapshot();
+  assert.equal(snap.relayModal.mode, "create");
+  assert.equal(snap.relayModal.kind, "socks5");
+  assert.equal(snap.relayModal.port, "1080");
+
+  // Switch to proxy: port 1080 intelligently switches to 443
+  snap = store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "kind", value: "proxy" });
+  assert.equal(snap.relayModal.kind, "proxy");
+  assert.equal(snap.relayModal.port, "443");
+
+  // Switch back to socks5: port 443 intelligently switches to 1080
+  snap = store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "kind", value: "socks5" });
+  assert.equal(snap.relayModal.kind, "socks5");
+  assert.equal(snap.relayModal.port, "1080");
+
+  // Empty port switches intelligently
+  store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "port", value: "" });
+  snap = store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "kind", value: "proxy" });
+  assert.equal(snap.relayModal.port, "443");
+
+  store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "port", value: "" });
+  snap = store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "kind", value: "socks5" });
+  assert.equal(snap.relayModal.port, "1080");
+
+  // Custom port is preserved across switches
+  store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "port", value: "8443" });
+  snap = store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "kind", value: "proxy" });
+  assert.equal(snap.relayModal.kind, "proxy");
+  assert.equal(snap.relayModal.port, "8443");
+
+  snap = store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "kind", value: "socks5" });
+  assert.equal(snap.relayModal.kind, "socks5");
+  assert.equal(snap.relayModal.port, "8443");
+
+  // 3. Saving and buildSaveConfig payload sanitization
+  store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "kind", value: "proxy" });
+  store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "hostname", value: " edge-proxy.corp " });
+  store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "port", value: "443" });
+  store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "user", value: "ignored_user" });
+  store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "pass", value: "ignored_pass" });
+  snap = store.dispatch({ type: "RELAY_MODAL_SAVED" });
+
+  assert.equal(snap.relayModal, null);
+  assert.equal(snap.form.relays.length, 1);
+  assert.equal(snap.form.relays[0].kind, "proxy");
+  assert.equal(snap.form.relays[0].hostname, "edge-proxy.corp");
+  assert.equal(snap.form.relays[0].port, 443);
+  assert.equal(snap.form.relays[0].user, null);
+  assert.equal(snap.form.relays[0].pass, "");
+  assert.equal(snap.form.relays[0].hasAuth, false);
+  assert.equal(snap.dirty, true);
+
+  // Add a SOCKS5 relay with auth for mixed payload testing
+  store.dispatch({ type: "RELAY_MODAL_OPENED", relay: null });
+  store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "hostname", value: "socks.corp" });
+  store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "port", value: "1080" });
+  store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "user", value: "alice" });
+  store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "pass", value: "secret123" });
+  snap = store.dispatch({ type: "RELAY_MODAL_SAVED" });
+  assert.equal(snap.form.relays.length, 2);
+
+  // Verify buildSaveConfig payload: proxy must not contain user or pass
+  const savedCfg = buildSaveConfig(snap.form);
+  assert.deepEqual(savedCfg.relays, [
+    { kind: "proxy", hostname: "edge-proxy.corp", port: 443 },
+    { kind: "socks5", hostname: "socks.corp", port: 1080, user: "alice", pass: "secret123" }
+  ]);
+  assert.equal("user" in savedCfg.relays[0], false);
+  assert.equal("pass" in savedCfg.relays[0], false);
+  assert.equal("user" in savedCfg.relays[1], true);
+  assert.equal("pass" in savedCfg.relays[1], true);
+
+  // 4. SAVE_SUCCEEDED retains immutability and reset flags
+  snap = store.dispatch({ type: "SAVE_SUCCEEDED", savedForm: snap.form, timestamp: 9999 });
+  assert.equal(snap.dirty, false);
+  assert.equal(snap.form.relays[0].hasAuth, false);
+  assert.equal(snap.form.relays[0].pass, "");
+  assert.equal(snap.form.relays[1].hasAuth, true);
+  assert.equal(snap.form.relays[1].pass, "");
+
+  // 5. Open edit modal on proxy relay reflects proxy attributes
+  store.dispatch({ type: "RELAY_MODAL_OPENED", relay: snap.form.relays[0] });
+  snap = store.getSnapshot();
+  assert.equal(snap.relayModal.mode, "edit");
+  assert.equal(snap.relayModal.kind, "proxy");
+  assert.equal(snap.relayModal.port, "443");
+  assert.equal(snap.relayModal.user, "");
+  assert.equal(snap.relayModal.pass, "");
+  assert.equal(snap.relayModal.hasAuth, false);
+});
