@@ -8,7 +8,8 @@ import {
   createInitialState,
   createStore,
   isValidRemoteSourceUrl,
-  summarizeGrant
+  summarizeGrant,
+  MAX_RELAYS
 } from "../core/state.js";
 
 const MAX_IMPORT_FILE_BYTES = 1024 * 1024;
@@ -142,6 +143,22 @@ const dom = {
   passRotateBtn: document.getElementById("pass-rotate-btn"),
   passDeleteBtn: document.getElementById("pass-delete-btn"),
   passSaveBtn: document.getElementById("pass-save-btn"),
+  relaysPanel: document.getElementById("relays-panel"),
+  relaysCount: document.getElementById("relays-count"),
+  addRelayBtn: document.getElementById("add-relay-btn"),
+  relaysList: document.getElementById("relays-list"),
+  relayModal: document.getElementById("relay-modal"),
+  relayModalTitle: document.getElementById("relay-modal-title"),
+  relayCloseBtn: document.getElementById("relay-close-btn"),
+  relayForm: document.getElementById("relay-form"),
+  relayModalError: document.getElementById("relay-modal-error"),
+  relayKind: document.getElementById("relay-kind"),
+  relayPort: document.getElementById("relay-port"),
+  relayHostname: document.getElementById("relay-hostname"),
+  relayUser: document.getElementById("relay-user"),
+  relayPass: document.getElementById("relay-pass"),
+  relayDeleteBtn: document.getElementById("relay-delete-btn"),
+  relaySaveBtn: document.getElementById("relay-save-btn"),
   toast: document.getElementById("toast")
 };
 
@@ -163,6 +180,7 @@ let lastRenderedPassSourcesSig = null;
 let lastRenderedPreviewGrants = null;
 let lastRenderedRawText = null;
 let lastRenderedQrUri = null;
+let lastRenderedRelaysKey = null;
 
 function resetRenderCaches() {
   lastRenderedDiag = null;
@@ -175,6 +193,7 @@ function resetRenderCaches() {
   lastRenderedPreviewGrants = null;
   lastRenderedRawText = null;
   lastRenderedQrUri = null;
+  lastRenderedRelaysKey = null;
 }
 
 function notify(message) {
@@ -1118,6 +1137,129 @@ function renderSourceModal(snapshot) {
   dom.sourceSaveBtn.textContent = isEdit ? "Save Source" : "Add Source";
 }
 
+function renderRelays(snapshot) {
+  const relays = snapshot.form.relays || [];
+  const count = relays.length;
+  dom.relaysCount.textContent = `${count} ${count === 1 ? "relay" : "relays"}`;
+  dom.addRelayBtn.disabled = count >= MAX_RELAYS;
+
+  if (lastRenderedRelaysKey === relays) return;
+  lastRenderedRelaysKey = relays;
+
+  if (count === 0) {
+    const empty = document.createElement("li");
+    empty.className = "kv-row muted";
+    empty.textContent = "No upstream relays configured (direct mode)";
+    dom.relaysList.replaceChildren(empty);
+    return;
+  }
+
+  dom.relaysList.replaceChildren(
+    ...relays.map((relay, idx) => {
+      const li = document.createElement("li");
+      li.className = "pass-row";
+
+      const main = document.createElement("div");
+      main.className = "pass-main";
+
+      const titleLine = document.createElement("div");
+      titleLine.className = "pass-title-line";
+
+      const chip = document.createElement("span");
+      chip.className = "status-chip is-ok mono";
+      chip.textContent = (relay.kind || "socks5").toUpperCase();
+
+      const hostEl = document.createElement("span");
+      hostEl.className = "pass-label mono";
+      hostEl.textContent = `${relay.hostname}:${relay.port}`;
+
+      titleLine.append(chip, hostEl);
+
+      const metaLine = document.createElement("div");
+      metaLine.className = "pass-meta-line";
+
+      const hopBadge = document.createElement("span");
+      hopBadge.className = "badge";
+      hopBadge.textContent = `Hop #${idx + 1}`;
+      metaLine.append(hopBadge);
+
+      if (relay.user || relay.hasAuth) {
+        const authBadge = document.createElement("span");
+        authBadge.className = "badge";
+        authBadge.textContent = relay.user ? `Auth: ${relay.user}` : "Auth: Yes";
+        metaLine.append(authBadge);
+      } else {
+        const noAuthBadge = document.createElement("span");
+        noAuthBadge.className = "badge";
+        noAuthBadge.textContent = "No Auth";
+        metaLine.append(noAuthBadge);
+      }
+
+      main.append(titleLine, metaLine);
+
+      const actions = document.createElement("div");
+      actions.className = "pass-actions";
+
+      const upBtn = document.createElement("button");
+      upBtn.type = "button";
+      upBtn.className = "btn btn-secondary btn-xs";
+      upBtn.textContent = "↑";
+      upBtn.title = "Move hop up";
+      upBtn.disabled = idx === 0;
+      upBtn.addEventListener("click", () => {
+        store.dispatch({ type: "RELAY_MOVED", relayId: relay.id, delta: -1 });
+      });
+
+      const downBtn = document.createElement("button");
+      downBtn.type = "button";
+      downBtn.className = "btn btn-secondary btn-xs";
+      downBtn.textContent = "↓";
+      downBtn.title = "Move hop down";
+      downBtn.disabled = idx === count - 1;
+      downBtn.addEventListener("click", () => {
+        store.dispatch({ type: "RELAY_MOVED", relayId: relay.id, delta: 1 });
+      });
+
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "btn btn-secondary btn-xs";
+      editBtn.textContent = "Edit";
+      editBtn.addEventListener("click", () => {
+        store.dispatch({ type: "RELAY_MODAL_OPENED", relay });
+      });
+
+      actions.append(upBtn, downBtn, editBtn);
+      li.append(main, actions);
+      return li;
+    })
+  );
+}
+
+function renderRelayModal(snapshot) {
+  const modal = snapshot.relayModal;
+  setVisible(dom.relayModal, Boolean(modal));
+  if (!modal) return;
+
+  const isEdit = modal.mode === "edit";
+  dom.relayModalTitle.textContent = isEdit ? "Edit Upstream Relay" : "Add Upstream Relay";
+
+  if (dom.relayKind.value !== modal.kind) {
+    dom.relayKind.value = modal.kind || "socks5";
+  }
+  syncInput(dom.relayHostname, modal.hostname);
+  syncInput(dom.relayPort, modal.port);
+  syncInput(dom.relayUser, modal.user);
+  syncInput(dom.relayPass, modal.pass);
+
+  dom.relayPass.placeholder = modal.hasAuth ? "••••••••" : "Optional";
+
+  setVisible(dom.relayModalError, Boolean(modal.error));
+  dom.relayModalError.textContent = modal.error || "";
+
+  setVisible(dom.relayDeleteBtn, isEdit);
+  dom.relaySaveBtn.textContent = isEdit ? "Save Relay" : "Add Relay";
+}
+
 function clearSensitiveDom() {
   resetRenderCaches();
   dom.rawNodesView.value = "";
@@ -1125,10 +1267,13 @@ function clearSensitiveDom() {
   dom.qrSvgHost.replaceChildren();
   dom.passesList.replaceChildren();
   dom.sourcesList.replaceChildren();
+  dom.relaysList.replaceChildren();
   dom.diagList.replaceChildren();
+  dom.addRelayBtn.disabled = false;
   setVisible(dom.qrModal, false);
   setVisible(dom.sourceModal, false);
   setVisible(dom.passModal, false);
+  setVisible(dom.relayModal, false);
 }
 
 function render(snapshot) {
@@ -1160,8 +1305,10 @@ function render(snapshot) {
   renderForm(snapshot);
   renderDistribution(snapshot);
   renderPasses(snapshot);
+  renderRelays(snapshot);
   renderSourceModal(snapshot);
   renderPassModal(snapshot);
+  renderRelayModal(snapshot);
   renderQrModal(snapshot.qrTarget);
 }
 
@@ -1596,12 +1743,52 @@ dom.passDeleteBtn.addEventListener("click", () => {
   if (!id || snap.grants.saving) return;
   void submitGrantMutation({ action: "delete", id }, "Pass deleted", true);
 });
+
+dom.addRelayBtn.addEventListener("click", () => {
+  store.dispatch({ type: "RELAY_MODAL_OPENED", relay: null });
+});
+
+dom.relayCloseBtn.addEventListener("click", () => {
+  store.dispatch({ type: "RELAY_MODAL_CLOSED" });
+});
+
+dom.relayModal.addEventListener("click", (e) => {
+  if (e.target === dom.relayModal) {
+    store.dispatch({ type: "RELAY_MODAL_CLOSED" });
+  }
+});
+
+for (const [field, el] of [
+  ["kind", dom.relayKind],
+  ["hostname", dom.relayHostname],
+  ["port", dom.relayPort],
+  ["user", dom.relayUser],
+  ["pass", dom.relayPass]
+]) {
+  const ev = el.tagName === "SELECT" ? "change" : "input";
+  el.addEventListener(ev, (e) => {
+    store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field, value: e.target.value });
+  });
+}
+
+dom.relayForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  store.dispatch({ type: "RELAY_MODAL_SAVED" });
+});
+
+dom.relayDeleteBtn.addEventListener("click", () => {
+  const modal = store.getSnapshot().relayModal;
+  if (!modal || modal.mode !== "edit" || !modal.id) return;
+  store.dispatch({ type: "RELAY_DELETED", relayId: modal.id });
+});
+
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   const snap = store.getSnapshot();
   if (snap.qrTarget) store.dispatch({ type: "QR_SELECTED", target: null });
   if (snap.sourceModal) store.dispatch({ type: "SOURCE_MODAL_CLOSED" });
   if (snap.passModal) store.dispatch({ type: "PASS_MODAL_CLOSED" });
+  if (snap.relayModal) store.dispatch({ type: "RELAY_MODAL_CLOSED" });
 });
 
 bootstrap();

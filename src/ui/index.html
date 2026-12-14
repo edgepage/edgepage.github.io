@@ -218,25 +218,43 @@
             </div>
           </section>
 
-          <section id="passes-panel" class="tray" aria-label="Access Passes">
-            <div class="tray-head">
-              <div class="row">
-                <span>Access Passes</span>
-                <span id="passes-count" class="badge">0 passes</span>
+          <div class="stack">
+            <section id="passes-panel" class="tray" aria-label="Access Passes">
+              <div class="tray-head">
+                <div class="row">
+                  <span>Access Passes</span>
+                  <span id="passes-count" class="badge">0 passes</span>
+                </div>
+                <button type="button" class="btn btn-secondary btn-xs" id="issue-pass-btn">Issue Pass</button>
               </div>
-              <button type="button" class="btn btn-secondary btn-xs" id="issue-pass-btn">Issue Pass</button>
-            </div>
-            <div class="tray-body">
-              <div id="passes-error" class="banner banner-danger diag-banner hidden" role="alert"></div>
-              <p id="passes-no-kv" class="muted pad hidden">
-                Bind a KV namespace named <code>KV</code> to issue and manage per-user access passes.
-              </p>
-              <ul id="passes-list" class="kv-list"></ul>
-            </div>
-            <div id="passes-foot" class="tray-foot hidden">
-              <span>Click <strong>Save Pool</strong> in Endpoint Pool at least once to publish the shared <code>/feed</code> template for passes.</span>
-            </div>
-          </section>
+              <div class="tray-body">
+                <div id="passes-error" class="banner banner-danger diag-banner hidden" role="alert"></div>
+                <p id="passes-no-kv" class="muted pad hidden">
+                  Bind a KV namespace named <code>KV</code> to issue and manage per-user access passes.
+                </p>
+                <ul id="passes-list" class="kv-list"></ul>
+              </div>
+              <div id="passes-foot" class="tray-foot hidden">
+                <span>Click <strong>Save Pool</strong> in Endpoint Pool at least once to publish the shared <code>/feed</code> template for passes.</span>
+              </div>
+            </section>
+
+            <section id="relays-panel" class="tray" aria-label="Upstream Relays">
+              <div class="tray-head">
+                <div class="row">
+                  <span>Upstream Relays</span>
+                  <span id="relays-count" class="badge">0 relays</span>
+                </div>
+                <button type="button" class="btn btn-secondary btn-xs" id="add-relay-btn">Add Relay</button>
+              </div>
+              <div class="tray-body">
+                <ul id="relays-list" class="kv-list"></ul>
+              </div>
+              <div class="tray-foot">
+                <span>Chained SOCKS5 upstreams for outbound egress. Direct mode if empty.</span>
+              </div>
+            </section>
+          </div>
         </div>
       </div>
     </main>
@@ -417,6 +435,54 @@
             <button type="button" class="btn btn-secondary hidden" id="pass-rotate-btn">Rotate Keys</button>
             <button type="button" class="btn btn-danger hidden" id="pass-delete-btn">Delete Pass</button>
             <button type="submit" class="btn btn-primary" id="pass-save-btn">Issue Pass</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div id="relay-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="relay-modal-title">
+    <div class="tray modal-tray">
+      <div class="tray-head">
+        <strong id="relay-modal-title" class="truncate">Add Upstream Relay</strong>
+        <button type="button" class="btn btn-secondary btn-sm" id="relay-close-btn">Close</button>
+      </div>
+      <div class="tray-body pad">
+        <form id="relay-form" class="stack">
+          <div id="relay-modal-error" class="banner banner-danger hidden" role="alert"></div>
+
+          <div class="form-grid">
+            <div class="field">
+              <label for="relay-kind">Protocol</label>
+              <select id="relay-kind">
+                <option value="socks5">SOCKS5</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="relay-port">Port (1–65535)</label>
+              <input type="number" id="relay-port" min="1" max="65535" placeholder="1080" required>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="relay-hostname">Server Hostname / IP</label>
+            <input type="text" id="relay-hostname" maxlength="253" placeholder="e.g. 1.2.3.4 or relay.example.com" required>
+          </div>
+
+          <div class="form-grid">
+            <div class="field">
+              <label for="relay-user">Username (Optional)</label>
+              <input type="text" id="relay-user" maxlength="64" placeholder="Optional">
+            </div>
+            <div class="field">
+              <label for="relay-pass">Password (Optional)</label>
+              <input type="password" id="relay-pass" autocomplete="new-password" placeholder="Optional">
+            </div>
+          </div>
+
+          <div class="row modal-actions">
+            <button type="button" class="btn btn-danger hidden" id="relay-delete-btn">Delete Relay</button>
+            <button type="submit" class="btn btn-primary" id="relay-save-btn">Save Relay</button>
           </div>
         </form>
       </div>
