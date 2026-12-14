@@ -30,8 +30,7 @@ export const PASS_DURATION_SECONDS = Object.freeze({
 const TEXT_ENCODER = new TextEncoder();
 
 const DEFAULT_FORM = Object.freeze({
-  sources: Object.freeze([]),
-  relays: Object.freeze([])
+  sources: Object.freeze([])
 });
 
 export function isValidRemoteSourceUrl(raw) {
@@ -159,33 +158,12 @@ function nextUniqueRelayId(relays) {
   return `relay_${idx}`;
 }
 
-function relaysEqual(listA, listB) {
-  if (listA === listB) return true;
-  if (!Array.isArray(listA) || !Array.isArray(listB)) return false;
-  if (listA.length !== listB.length) return false;
-  for (let i = 0; i < listA.length; i++) {
-    const x = listA[i];
-    const y = listB[i];
-    if (
-      x.id !== y.id ||
-      x.kind !== y.kind ||
-      x.hostname !== y.hostname ||
-      x.port !== y.port ||
-      x.user !== y.user ||
-      x.pass !== y.pass ||
-      x.hasAuth !== y.hasAuth
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
-
 function relayHostKey(hostname, port, kind) {
+  const k = kind === "proxy" ? "proxy" : "socks5";
   const h = typeof hostname === "string" ? hostname.trim().replace(/^\[|\]$/g, "").toLowerCase() : "";
-  const defaultPort = kind === "proxy" ? 443 : 1080;
+  const defaultPort = k === "proxy" ? 443 : 1080;
   const p = Number(port) || defaultPort;
-  return `${h}:${p}`;
+  return `${k}:${h}:${p}`;
 }
 
 export function mergeSourcesPool(sources) {
@@ -241,9 +219,15 @@ export function mergeSourcesPool(sources) {
   });
 }
 
-export function buildSaveConfig(form) {
+export function buildSaveConfig(input, relaysOverride) {
+  const sources = Array.isArray(input?.sources) ? input.sources : [];
+  const relays = Array.isArray(relaysOverride)
+    ? relaysOverride
+    : Array.isArray(input?.relays)
+      ? input.relays
+      : [];
   return {
-    sources: (form?.sources || []).map((s) => ({
+    sources: sources.map((s) => ({
       id: s.id,
       name: s.name,
       kind: s.kind,
@@ -253,7 +237,7 @@ export function buildSaveConfig(form) {
       rawText: s.rawText,
       ...(s.updatedAt > 0 ? { updatedAt: s.updatedAt } : {})
     })),
-    relays: (form?.relays || []).map((r) => {
+    relays: relays.map((r) => {
       if (r.kind === "proxy") {
         return {
           kind: "proxy",
@@ -269,6 +253,91 @@ export function buildSaveConfig(form) {
         ...(r.pass ? { pass: r.pass } : {})
       };
     })
+  };
+}
+
+export function buildRelayUpsertList(currentRelays, modal) {
+  if (!modal) return { ok: false, error: "Invalid relay state." };
+  const relays = Array.isArray(currentRelays) ? currentRelays : [];
+  const rawHostname = String(modal.hostname || "").trim();
+  const cleanHost =
+    rawHostname.startsWith("[") && rawHostname.endsWith("]")
+      ? rawHostname.slice(1, -1)
+      : rawHostname;
+  if (!cleanHost) {
+    return { ok: false, error: "Server hostname or IP is required." };
+  }
+  if (!isValidHostname(cleanHost)) {
+    return { ok: false, error: "Invalid server hostname or IP address." };
+  }
+  const portNum = Number(modal.port);
+  if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+    return { ok: false, error: "Port must be an integer between 1 and 65535." };
+  }
+  if (modal.mode === "create" && relays.length >= MAX_RELAYS) {
+    return { ok: false, error: `Maximum ${MAX_RELAYS} relays supported.` };
+  }
+  const id = modal.mode === "edit" && modal.id ? modal.id : nextUniqueRelayId(relays);
+  const isProxy = modal.kind === "proxy";
+  const nextItem = normalizeRelayItem({
+    id,
+    kind: isProxy ? "proxy" : "socks5",
+    hostname: cleanHost,
+    port: portNum,
+    user: isProxy ? null : modal.user,
+    pass: isProxy ? "" : modal.pass,
+    hasAuth: isProxy ? false : Boolean(modal.hasAuth || modal.pass)
+  });
+  const nextRelays =
+    modal.mode === "edit"
+      ? relays.map((r) => (r.id === id ? nextItem : r))
+      : [...relays, nextItem];
+  return { ok: true, relays: Object.freeze(nextRelays) };
+}
+
+export function buildRelayMoveList(currentRelays, relayId, delta) {
+  const relays = Array.isArray(currentRelays) ? currentRelays : [];
+  const idx = relays.findIndex((r) => r.id === relayId);
+  const nextIdx = idx + (delta < 0 ? -1 : 1);
+  if (idx < 0 || nextIdx < 0 || nextIdx >= relays.length) {
+    return { ok: false, relays: Object.freeze(relays) };
+  }
+  const copy = [...relays];
+  [copy[idx], copy[nextIdx]] = [copy[nextIdx], copy[idx]];
+  return { ok: true, relays: Object.freeze(copy) };
+}
+
+export function buildRelayDeleteList(currentRelays, relayId) {
+  const relays = Array.isArray(currentRelays) ? currentRelays : [];
+  return { ok: true, relays: Object.freeze(relays.filter((r) => r.id !== relayId)) };
+}
+
+export function buildRelaySavePayload(state, nextRelays) {
+  if (state?.server?.hasKv === false) {
+    return { ok: false, error: 'Bind a KV namespace named "KV" to save upstream relays.' };
+  }
+  const persistedSources = state?.savedForm?.sources || [];
+  const savedPool = mergeSourcesPool(persistedSources);
+  const template = compileFeedTemplate(state?.server, {
+    entries: savedPool.entries,
+    enable0Rtt: true
+  });
+  if (!template) {
+    return { ok: false, error: "Server configuration is not ready." };
+  }
+  const config = buildSaveConfig({ sources: persistedSources, relays: nextRelays });
+  const configBytes = TEXT_ENCODER.encode(JSON.stringify(config, null, 2)).length;
+  const templateBytes = TEXT_ENCODER.encode(template).length;
+  if (configBytes > MAX_CONFIG_JSON_BYTES || templateBytes > MAX_FEED_PAYLOAD_BYTES) {
+    return { ok: false, error: "Configuration exceeds server storage limit." };
+  }
+  return {
+    ok: true,
+    relays: Object.freeze(nextRelays),
+    body: {
+      config,
+      templates: { default: template }
+    }
   };
 }
 
@@ -570,14 +639,18 @@ const EMPTY_SERVER = Object.freeze({
   hasKv: true,
   hasUsage: false,
   configOk: true,
-  configError: null,
-  relays: Object.freeze([])
+  configError: null
 });
 
 const EMPTY_DIAG = Object.freeze({ loading: false, result: null, error: null });
 const EMPTY_USAGE = Object.freeze({ loading: false, data: null, error: null, updatedAt: null });
 const EMPTY_GRANTS = Object.freeze({
   loading: false,
+  saving: false,
+  items: Object.freeze([]),
+  error: null
+});
+const EMPTY_RELAYS = Object.freeze({
   saving: false,
   items: Object.freeze([]),
   error: null
@@ -602,6 +675,7 @@ function clearSessionFields(state, { auth = "unauthenticated", loginError = null
     diag: EMPTY_DIAG,
     usage: EMPTY_USAGE,
     grants: EMPTY_GRANTS,
+    relays: EMPTY_RELAYS,
     previewGrantId: null,
     qrTarget: null,
     sourceModal: null,
@@ -714,11 +788,11 @@ function deriveState(base) {
     ? compiled.plainText
     : visibleNodes.map((n) => n.uri).join("\n");
 
-  const dirty =
-    !sourcesEqual(base.form.sources, base.savedForm.sources) ||
-    !relaysEqual(base.form.relays, base.savedForm.relays);
+  const dirty = !sourcesEqual(base.form.sources, base.savedForm.sources);
 
-  const configBytes = TEXT_ENCODER.encode(JSON.stringify(buildSaveConfig(base.form), null, 2)).length;
+  const configBytes = TEXT_ENCODER.encode(
+    JSON.stringify(buildSaveConfig({ sources: base.form.sources, relays: base.relays.items }), null, 2)
+  ).length;
   const templateBytes = TEXT_ENCODER.encode(compiledTemplate).length;
   const payloadLimits = Object.freeze({
     configBytes,
@@ -732,6 +806,7 @@ function deriveState(base) {
 
   const canSave =
     !base.saving &&
+    !base.relays.saving &&
     base.server.hasKv !== false &&
     mergedPool.errors.length === 0 &&
     compiledTemplate.length > 0 &&
@@ -782,6 +857,7 @@ export function createInitialState({ isStandalonePages = false, origin = "" } = 
     diag: EMPTY_DIAG,
     usage: EMPTY_USAGE,
     grants: EMPTY_GRANTS,
+    relays: EMPTY_RELAYS,
     previewGrantId: null,
     qrTarget: null,
     sourceModal: null,
@@ -838,7 +914,7 @@ export function reduceState(state, command) {
       return deriveState(clearSessionFields(state, { auth: "unauthenticated", loginError: null }));
 
     case "CONFIG_LOADED": {
-      const serverRelays = Object.freeze(Array.isArray(command.server?.relays) ? command.server.relays : []);
+      const serverRelays = Array.isArray(command.server?.relays) ? command.server.relays : [];
       const server = Object.freeze({
         host: command.server?.host || "",
         wsPath: command.server?.wsPath ?? null,
@@ -849,8 +925,7 @@ export function reduceState(state, command) {
         hasKv: command.server?.hasKv !== false,
         hasUsage: Boolean(command.server?.hasUsage),
         configOk: command.server?.configOk !== false,
-        configError: command.server?.configError || null,
-        relays: serverRelays
+        configError: command.server?.configError || null
       });
 
       const rawCfg = command.config;
@@ -865,47 +940,26 @@ export function reduceState(state, command) {
         }
       }
 
-      let incomingRelays;
-      if (Array.isArray(rawCfg?.relays) && rawCfg.relays.length > 0) {
-        incomingRelays = rawCfg.relays.map((r) => {
-          const match = serverRelayMap.get(relayHostKey(r?.hostname, r?.port, r?.kind));
-          const isProxy = (r?.kind || match?.kind) === "proxy";
-          const user = isProxy
-            ? null
-            : (typeof r?.user === "string" && r.user.trim()) || (typeof match?.user === "string" && match.user.trim()) || "";
-          return {
-            ...(match || {}),
-            ...r,
-            user,
-            hasAuth: isProxy ? false : Boolean(r?.hasAuth || r?.pass || match?.hasAuth || match?.pass)
-          };
-        });
-      } else if (serverRelays.length > 0) {
-        incomingRelays = serverRelays.map((s) => {
-          const key = relayHostKey(s?.hostname, s?.port, s?.kind);
-          const match = Array.isArray(rawCfg?.relays)
-            ? rawCfg.relays.find((r) => relayHostKey(r?.hostname, r?.port, r?.kind) === key)
-            : null;
-          const isProxy = (s?.kind || match?.kind) === "proxy";
-          const user = isProxy
-            ? null
-            : (typeof match?.user === "string" && match.user.trim()) || (typeof s?.user === "string" && s.user.trim()) || "";
-          return {
-            ...s,
-            user,
-            hasAuth: isProxy ? false : Boolean(s?.hasAuth || s?.pass || match?.hasAuth || match?.pass)
-          };
-        });
-      } else if (Array.isArray(rawCfg?.relays)) {
-        incomingRelays = rawCfg.relays;
-      } else {
-        incomingRelays = [];
-      }
+      const incomingRelays = Array.isArray(rawCfg?.relays)
+        ? rawCfg.relays.map((r) => {
+            const match = serverRelayMap.get(relayHostKey(r?.hostname, r?.port, r?.kind));
+            const isProxy = r?.kind === "proxy";
+            const user = isProxy
+              ? null
+              : (typeof r?.user === "string" && r.user.trim()) ||
+                (typeof match?.user === "string" && match.user.trim()) ||
+                "";
+            return {
+              ...r,
+              user,
+              hasAuth: isProxy ? false : Boolean(r?.hasAuth || r?.pass || match?.hasAuth || match?.pass)
+            };
+          })
+        : [];
       const loadedRelays = normalizeRelayList(incomingRelays);
 
       const loadedForm = Object.freeze({
-        sources: loadedSources,
-        relays: loadedRelays
+        sources: loadedSources
       });
 
       return deriveState({
@@ -913,6 +967,11 @@ export function reduceState(state, command) {
         server,
         savedForm: loadedForm,
         form: loadedForm,
+        relays: Object.freeze({
+          saving: false,
+          items: loadedRelays,
+          error: null
+        }),
         configLoaded: true,
         hasPublishedTemplate: Boolean(rawCfg),
         configError: null
@@ -942,28 +1001,8 @@ export function reduceState(state, command) {
       });
 
     case "SAVE_SUCCEEDED": {
-      const submitted = command.savedForm?.relays || state.form.relays || [];
-      const savedRelays = submitted.map((r) =>
-        Object.freeze({
-          ...r,
-          hasAuth: r.kind === "proxy" ? false : Boolean(r.hasAuth || r.pass),
-          pass: ""
-        })
-      );
       const savedForm = Object.freeze({
-        ...(command.savedForm || state.form),
-        relays: Object.freeze(savedRelays)
-      });
-      const currentRelays = state.form.relays.map((r) => {
-        const matchingSubmitted = submitted.find((s) => s.id === r.id);
-        if (matchingSubmitted && matchingSubmitted.pass === r.pass) {
-          return Object.freeze({
-            ...r,
-            hasAuth: r.kind === "proxy" ? false : Boolean(r.hasAuth || r.pass),
-            pass: ""
-          });
-        }
-        return r;
+        sources: command.savedForm?.sources || state.form.sources
       });
       return deriveState({
         ...state,
@@ -971,10 +1010,6 @@ export function reduceState(state, command) {
         saveError: null,
         hasPublishedTemplate: true,
         savedForm,
-        form: Object.freeze({
-          ...state.form,
-          relays: Object.freeze(currentRelays)
-        }),
         lastSavedAt: command.timestamp || Date.now()
       });
     }
@@ -1292,99 +1327,54 @@ export function reduceState(state, command) {
       });
     }
 
-    case "RELAY_MODAL_SAVED": {
-      const m = state.relayModal;
-      if (!m) return state;
-      const rawHostname = String(m.hostname || "").trim();
-      const cleanHost = rawHostname.startsWith("[") && rawHostname.endsWith("]")
-        ? rawHostname.slice(1, -1)
-        : rawHostname;
-      if (!cleanHost) {
-        return deriveState({
-          ...state,
-          relayModal: Object.freeze({ ...m, error: "Server hostname or IP is required." })
-        });
-      }
-      if (!isValidHostname(cleanHost)) {
-        return deriveState({
-          ...state,
-          relayModal: Object.freeze({ ...m, error: "Invalid server hostname or IP address." })
-        });
-      }
-      const portNum = Number(m.port);
-      if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
-        return deriveState({
-          ...state,
-          relayModal: Object.freeze({ ...m, error: "Port must be an integer between 1 and 65535." })
-        });
-      }
-      if (m.mode === "create" && state.form.relays.length >= MAX_RELAYS) {
-        return deriveState({
-          ...state,
-          relayModal: Object.freeze({ ...m, error: `Maximum ${MAX_RELAYS} relays supported.` })
-        });
-      }
-      const id = m.mode === "edit" && m.id ? m.id : nextUniqueRelayId(state.form.relays);
-      const isProxy = m.kind === "proxy";
-      const nextItem = normalizeRelayItem({
-        id,
-        kind: isProxy ? "proxy" : "socks5",
-        hostname: cleanHost,
-        port: portNum,
-        user: isProxy ? null : m.user,
-        pass: isProxy ? "" : m.pass,
-        hasAuth: isProxy ? false : Boolean(m.hasAuth || m.pass)
-      });
-      const nextRelays =
-        m.mode === "edit"
-          ? state.form.relays.map((r) => (r.id === id ? nextItem : r))
-          : [...state.form.relays, nextItem];
-
-      return deriveState({
-        ...state,
-        form: Object.freeze({
-          ...state.form,
-          relays: Object.freeze(nextRelays)
-        }),
-        relayModal: null,
-        saveError: null
-      });
-    }
-
     case "RELAY_MODAL_CLOSED":
       return deriveState({
         ...state,
         relayModal: null
       });
 
-    case "RELAY_MOVED": {
-      const idx = state.form.relays.findIndex((r) => r.id === command.relayId);
-      const nextIdx = idx + (command.delta < 0 ? -1 : 1);
-      if (idx < 0 || nextIdx < 0 || nextIdx >= state.form.relays.length) return state;
-      const copy = [...state.form.relays];
-      [copy[idx], copy[nextIdx]] = [copy[nextIdx], copy[idx]];
+    case "RELAY_MUTATION_STARTED":
       return deriveState({
         ...state,
-        form: Object.freeze({
-          ...state.form,
-          relays: Object.freeze(copy)
+        relays: Object.freeze({ ...state.relays, saving: true, error: null }),
+        relayModal: state.relayModal ? Object.freeze({ ...state.relayModal, error: null }) : null
+      });
+
+    case "RELAY_MUTATION_SUCCEEDED": {
+      const savedRelays = Object.freeze(
+        (Array.isArray(command.relays) ? command.relays : state.relays.items).map((r) =>
+          Object.freeze({
+            ...r,
+            hasAuth: r.kind === "proxy" ? false : Boolean(r.hasAuth || r.pass),
+            pass: ""
+          })
+        )
+      );
+      return deriveState({
+        ...state,
+        relays: Object.freeze({
+          saving: false,
+          items: savedRelays,
+          error: null
         }),
-        saveError: null
+        relayModal: command.closeModal ? null : state.relayModal,
+        hasPublishedTemplate: true,
+        lastSavedAt: command.timestamp || Date.now()
       });
     }
 
-    case "RELAY_DELETED": {
-      const nextRelays = state.form.relays.filter((r) => r.id !== command.relayId);
+    case "RELAY_MUTATION_FAILED":
       return deriveState({
         ...state,
-        form: Object.freeze({
-          ...state.form,
-          relays: Object.freeze(nextRelays)
+        relays: Object.freeze({
+          ...state.relays,
+          saving: false,
+          error: state.relayModal ? state.relays.error : command.error || "Failed to update relay"
         }),
-        relayModal: state.relayModal?.id === command.relayId ? null : state.relayModal,
-        saveError: null
+        relayModal: state.relayModal
+          ? Object.freeze({ ...state.relayModal, error: command.error || "Failed to save relay" })
+          : null
       });
-    }
 
     case "GRANTS_LOAD_STARTED":
       return deriveState({

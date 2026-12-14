@@ -18,6 +18,10 @@ import {
 import { encodeQrMatrix, renderQrData, renderQrSvg } from "../src/core/qr.js";
 import {
   buildGrantUpsertPayload,
+  buildRelayDeleteList,
+  buildRelayMoveList,
+  buildRelaySavePayload,
+  buildRelayUpsertList,
   buildSaveConfig,
   compileGrantDirectLinks,
   createInitialState,
@@ -892,7 +896,7 @@ test("security regressions: non-canonical IPs, IPv6 dedup, reserved source IDs, 
   assert.equal(snap.visiblePlainText, "");
 });
 
-test("upstream relays: state transitions, dirty tracking, modal validation, and password retention contract", () => {
+test("upstream relays: pure KV SSOT, instant mutation builders, password retention, and Endpoint Pool isolation", () => {
   // 1. Normalization
   assert.equal(normalizeRelayItem(null), null);
   const r1 = normalizeRelayItem({ hostname: "1.2.3.4", port: 1080 });
@@ -924,10 +928,9 @@ test("upstream relays: state transitions, dirty tracking, modal validation, and 
 
   // normalizeRelayList limits to MAX_RELAYS
   const many = Array.from({ length: 30 }, (_, i) => ({ hostname: `10.0.0.${i + 1}`, port: 1080 }));
-  const list = normalizeRelayList(many);
-  assert.equal(list.length, MAX_RELAYS);
+  assert.equal(normalizeRelayList(many).length, MAX_RELAYS);
 
-  // 2. CONFIG_LOADED syncing server.relays
+  // 2. CONFIG_LOADED pure KV SSOT: ignores server.relays when config.relays is absent/empty
   const store = createStore(createInitialState({ origin: "https://relay.example" }));
   store.dispatch({ type: "AUTH_STATUS_LOADED", authenticated: true });
   store.dispatch({
@@ -937,28 +940,49 @@ test("upstream relays: state transitions, dirty tracking, modal validation, and 
       uuid: "11111111-2222-4333-8444-555555555555",
       hasKv: true,
       relays: [
-        { kind: "socks5", hostname: "relay1.corp", port: 1080, hasAuth: true, user: "operator" }
+        { kind: "socks5", hostname: "env-only.corp", port: 1080, hasAuth: true }
       ]
     },
-    config: { sources: [] }
+    config: { sources: [{ id: "src_1", name: "HK", kind: "local", enabled: true, rawText: "104.16.1.1#HK" }] }
+  });
+  assert.equal(store.getSnapshot().relays.items.length, 0);
+  assert.equal(store.getSnapshot().dirty, false);
+
+  // Load KV-backed relays
+  store.dispatch({
+    type: "CONFIG_LOADED",
+    server: {
+      host: "relay.example",
+      uuid: "11111111-2222-4333-8444-555555555555",
+      hasKv: true,
+      relays: [
+        { kind: "socks5", hostname: "relay1.corp", port: 1080, hasAuth: true, user: "" }
+      ]
+    },
+    config: {
+      sources: [{ id: "src_1", name: "HK", kind: "local", enabled: true, rawText: "104.16.1.1#HK" }],
+      relays: [
+        { kind: "socks5", hostname: "relay1.corp", port: 1080, user: "operator" }
+      ]
+    }
   });
 
   let snap = store.getSnapshot();
-  assert.equal(snap.form.relays.length, 1);
-  assert.equal(snap.form.relays[0].hostname, "relay1.corp");
-  assert.equal(snap.form.relays[0].hasAuth, true);
-  assert.equal(snap.form.relays[0].user, "operator");
-  assert.equal(snap.form.relays[0].pass, "");
+  assert.equal(snap.relays.items.length, 1);
+  assert.equal(snap.relays.items[0].hostname, "relay1.corp");
+  assert.equal(snap.relays.items[0].hasAuth, true);
+  assert.equal(snap.relays.items[0].user, "operator");
+  assert.equal(snap.relays.items[0].pass, "");
   assert.equal(snap.dirty, false);
 
   // Password retention contract when saving unmodified relay
-  const savedCfgUnchanged = buildSaveConfig(snap.form);
+  const savedCfgUnchanged = buildSaveConfig(snap.form, snap.relays.items);
   assert.deepEqual(savedCfgUnchanged.relays, [
     { kind: "socks5", hostname: "relay1.corp", port: 1080, user: "operator" }
   ]);
   assert.equal("pass" in savedCfgUnchanged.relays[0], false);
 
-  // 3. Relay Modal Validation on Add
+  // 3. Relay Modal Validation on Add via buildRelayUpsertList
   store.dispatch({ type: "RELAY_MODAL_OPENED", relay: null });
   snap = store.getSnapshot();
   assert.equal(snap.relayModal.mode, "create");
@@ -966,86 +990,116 @@ test("upstream relays: state transitions, dirty tracking, modal validation, and 
 
   // Empty hostname error
   store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "hostname", value: "" });
-  snap = store.dispatch({ type: "RELAY_MODAL_SAVED" });
-  assert.match(snap.relayModal.error, /hostname or IP is required/i);
+  assert.match(buildRelayUpsertList(snap.relays.items, store.getSnapshot().relayModal).error, /hostname or IP is required/i);
 
   // Invalid hostname error
   store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "hostname", value: "invalid..host" });
-  snap = store.dispatch({ type: "RELAY_MODAL_SAVED" });
-  assert.match(snap.relayModal.error, /invalid server hostname/i);
+  assert.match(buildRelayUpsertList(snap.relays.items, store.getSnapshot().relayModal).error, /invalid server hostname/i);
 
   // Invalid port error
   store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "hostname", value: "1.2.3.4" });
   store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "port", value: "99999" });
-  snap = store.dispatch({ type: "RELAY_MODAL_SAVED" });
-  assert.match(snap.relayModal.error, /port must be an integer between 1 and 65535/i);
+  assert.match(buildRelayUpsertList(snap.relays.items, store.getSnapshot().relayModal).error, /port must be an integer between 1 and 65535/i);
+
+  // Dirty Endpoint Pool edit must NOT leak into relay instant-save payload
+  store.dispatch({ type: "SOURCE_TOGGLED", sourceId: "src_1" });
+  assert.equal(store.getSnapshot().dirty, true);
 
   // Valid relay add with new credentials
   store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "port", value: "1081" });
   store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "user", value: "bob" });
   store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "pass", value: "secret123" });
-  snap = store.dispatch({ type: "RELAY_MODAL_SAVED" });
-  assert.equal(snap.relayModal, null);
-  assert.equal(snap.form.relays.length, 2);
-  assert.equal(snap.dirty, true);
+  const upserted = buildRelayUpsertList(store.getSnapshot().relays.items, store.getSnapshot().relayModal);
+  assert.equal(upserted.ok, true);
+  assert.equal(upserted.relays.length, 2);
 
-  // buildSaveConfig includes newly entered pass
-  const savedCfgWithPass = buildSaveConfig(snap.form);
-  assert.deepEqual(savedCfgWithPass.relays, [
+  const savePayload = buildRelaySavePayload(store.getSnapshot(), upserted.relays);
+  assert.equal(savePayload.ok, true);
+  // Persisted source stays enabled=true (unsaved toggle in form.sources is NOT leaked)
+  assert.equal(savePayload.body.config.sources[0].enabled, true);
+  assert.deepEqual(savePayload.body.config.relays, [
     { kind: "socks5", hostname: "relay1.corp", port: 1080, user: "operator" },
     { kind: "socks5", hostname: "1.2.3.4", port: 1081, user: "bob", pass: "secret123" }
   ]);
+  assert.ok(savePayload.body.templates.default.includes("104.16.1.1:443"));
 
-  // 4. Reordering with RELAY_MOVED
-  const relay2Id = snap.form.relays[1].id;
-  snap = store.dispatch({ type: "RELAY_MOVED", relayId: relay2Id, delta: -1 });
-  assert.equal(snap.form.relays[0].id, relay2Id);
-  assert.equal(snap.form.relays[1].hostname, "relay1.corp");
+  // Mutual exclusion during relay mutation
+  snap = store.dispatch({ type: "RELAY_MUTATION_STARTED" });
+  assert.equal(snap.relays.saving, true);
+  assert.equal(snap.canSave, false);
 
-  // Move back
-  snap = store.dispatch({ type: "RELAY_MOVED", relayId: relay2Id, delta: 1 });
-  assert.equal(snap.form.relays[1].id, relay2Id);
+  // Failed mutation keeps modal open and surfaces error inside modal
+  snap = store.dispatch({ type: "RELAY_MUTATION_FAILED", error: "HTTP 500" });
+  assert.equal(snap.relays.saving, false);
+  assert.equal(snap.relayModal.error, "HTTP 500");
+  assert.equal(snap.relays.items.length, 1);
 
-  // 5. SAVE_SUCCEEDED clears password from form and retains hasAuth
-  snap = store.dispatch({ type: "SAVE_SUCCEEDED", savedForm: snap.form, timestamp: Date.now() });
-  assert.equal(snap.dirty, false);
-  assert.equal(snap.form.relays[1].hasAuth, true);
-  assert.equal(snap.form.relays[1].pass, "");
+  // Successful mutation commits relays, clears plaintext pass, retains hasAuth, closes modal, preserves pool dirty state
+  store.dispatch({ type: "RELAY_MUTATION_STARTED" });
+  snap = store.dispatch({
+    type: "RELAY_MUTATION_SUCCEEDED",
+    relays: savePayload.relays,
+    closeModal: true,
+    timestamp: 5_000
+  });
+  assert.equal(snap.relays.saving, false);
+  assert.equal(snap.relayModal, null);
+  assert.equal(snap.relays.items.length, 2);
+  assert.equal(snap.relays.items[1].hasAuth, true);
+  assert.equal(snap.relays.items[1].pass, "");
+  assert.equal(snap.dirty, true);
 
-  // Subsequent edit of saved relay retains hasAuth and empty pass
-  store.dispatch({ type: "RELAY_MODAL_OPENED", relay: snap.form.relays[1] });
+  // 4. Reordering with buildRelayMoveList
+  const relay2Id = snap.relays.items[1].id;
+  const movedUp = buildRelayMoveList(snap.relays.items, relay2Id, -1);
+  assert.equal(movedUp.ok, true);
+  assert.equal(movedUp.relays[0].id, relay2Id);
+  assert.equal(movedUp.relays[1].hostname, "relay1.corp");
+  assert.equal(buildRelayMoveList(movedUp.relays, relay2Id, -1).ok, false);
+
+  snap = store.dispatch({ type: "RELAY_MUTATION_SUCCEEDED", relays: movedUp.relays, closeModal: false });
+  assert.equal(snap.relays.items[0].id, relay2Id);
+
+  // 5. Subsequent edit of saved relay retains hasAuth and empty pass (password omitted from payload)
+  store.dispatch({ type: "RELAY_MODAL_OPENED", relay: snap.relays.items[0] });
   snap = store.getSnapshot();
   assert.equal(snap.relayModal.mode, "edit");
   assert.equal(snap.relayModal.hasAuth, true);
   assert.equal(snap.relayModal.pass, "");
 
-  // Saving without entering password retains original password (omitted from payload)
   store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "port", value: "1082" });
-  snap = store.dispatch({ type: "RELAY_MODAL_SAVED" });
-  assert.equal(snap.dirty, true);
-  const savedCfgInherited = buildSaveConfig(snap.form);
-  assert.deepEqual(savedCfgInherited.relays[1], {
+  const edited = buildRelayUpsertList(snap.relays.items, store.getSnapshot().relayModal);
+  assert.equal(edited.ok, true);
+  const editedCfg = buildSaveConfig(snap.savedForm, edited.relays);
+  assert.deepEqual(editedCfg.relays[0], {
     kind: "socks5",
     hostname: "1.2.3.4",
     port: 1082,
     user: "bob"
   });
-  assert.equal("pass" in savedCfgInherited.relays[1], false);
+  assert.equal("pass" in editedCfg.relays[0], false);
 
   // 6. Delete relay
-  snap = store.dispatch({ type: "RELAY_DELETED", relayId: relay2Id });
-  assert.equal(snap.form.relays.length, 1);
-  assert.equal(snap.form.relays[0].hostname, "relay1.corp");
+  const deleted = buildRelayDeleteList(snap.relays.items, relay2Id);
+  assert.equal(deleted.ok, true);
+  assert.equal(deleted.relays.length, 1);
+  assert.equal(deleted.relays[0].hostname, "relay1.corp");
+  snap = store.dispatch({ type: "RELAY_MUTATION_SUCCEEDED", relays: deleted.relays, closeModal: true });
+  assert.equal(snap.relays.items.length, 1);
+
+  // Panel-level error when modal is closed
+  snap = store.dispatch({ type: "RELAY_MUTATION_FAILED", error: "Network error" });
+  assert.equal(snap.relays.error, "Network error");
 
   // 7. Session teardown
-  store.dispatch({ type: "RELAY_MODAL_OPENED", relay: snap.form.relays[0] });
+  store.dispatch({ type: "RELAY_MODAL_OPENED", relay: snap.relays.items[0] });
   snap = store.dispatch({ type: "LOGOUT_SUCCEEDED" });
   assert.equal(snap.relayModal, null);
-  assert.equal(snap.form.relays.length, 0);
-  assert.equal(snap.savedForm.relays.length, 0);
+  assert.equal(snap.relays.items.length, 0);
+  assert.equal(snap.relays.error, null);
 });
 
-test("upstream relays: CONFIG_LOADED username preservation and MAX_RELAYS = 8 contract", () => {
+test("upstream relays: CONFIG_LOADED KV username preservation and MAX_RELAYS = 8 contract", () => {
   assert.equal(MAX_RELAYS, 8);
 
   // 1. normalizeRelayList caps to MAX_RELAYS = 8
@@ -1054,7 +1108,7 @@ test("upstream relays: CONFIG_LOADED username preservation and MAX_RELAYS = 8 co
   assert.equal(normalized.length, 8);
   assert.equal(normalized[7].hostname, "relay8.corp");
 
-  // 2. CONFIG_LOADED: rawCfg.relays preserves username when server.relays is desensitized
+  // 2. CONFIG_LOADED: rawCfg.relays preserves username and matches hasAuth from server.relays
   const store = createStore(createInitialState({ origin: "https://relay.example" }));
   store.dispatch({ type: "AUTH_STATUS_LOADED", authenticated: true });
   store.dispatch({
@@ -1078,42 +1132,18 @@ test("upstream relays: CONFIG_LOADED username preservation and MAX_RELAYS = 8 co
   });
 
   let snap = store.getSnapshot();
-  assert.equal(snap.form.relays.length, 2);
-  assert.equal(snap.form.relays[0].user, "alice");
-  assert.equal(snap.form.relays[0].hasAuth, true);
-  assert.equal(snap.form.relays[1].user, "bob");
-  assert.equal(snap.form.relays[1].hasAuth, true);
+  assert.equal(snap.relays.items.length, 2);
+  assert.equal(snap.relays.items[0].user, "alice");
+  assert.equal(snap.relays.items[0].hasAuth, true);
+  assert.equal(snap.relays.items[1].user, "bob");
+  assert.equal(snap.relays.items[1].hasAuth, true);
   assert.equal(snap.dirty, false);
 
-  // Saving retains the preserved username
-  const saved = buildSaveConfig(snap.form);
+  const saved = buildSaveConfig(snap.form, snap.relays.items);
   assert.deepEqual(saved.relays, [
     { kind: "socks5", hostname: "proxy1.corp", port: 1080, user: "alice" },
     { kind: "socks5", hostname: "proxy2.corp", port: 1080, user: "bob" }
   ]);
-
-  // Priority resolution: config user takes precedence and is not masked by empty string; server user fills in when config user is empty
-  store.dispatch({
-    type: "CONFIG_LOADED",
-    server: {
-      host: "relay.example",
-      hasKv: true,
-      relays: [
-        { kind: "socks5", hostname: "proxy1.corp", port: 1080, hasAuth: true, user: "server_ignored" },
-        { kind: "socks5", hostname: "proxy2.corp", port: 1080, hasAuth: true, user: "server_fallback" }
-      ]
-    },
-    config: {
-      sources: [],
-      relays: [
-        { kind: "socks5", hostname: "proxy1.corp", port: 1080, user: "config_master" },
-        { kind: "socks5", hostname: "proxy2.corp", port: 1080, user: "" }
-      ]
-    }
-  });
-  snap = store.getSnapshot();
-  assert.equal(snap.form.relays[0].user, "config_master");
-  assert.equal(snap.form.relays[1].user, "server_fallback");
 
   // IPv6 bracket matching in CONFIG_LOADED
   store.dispatch({
@@ -1133,10 +1163,18 @@ test("upstream relays: CONFIG_LOADED username preservation and MAX_RELAYS = 8 co
     }
   });
   snap = store.getSnapshot();
-  assert.equal(snap.form.relays.length, 1);
-  assert.equal(snap.form.relays[0].hostname, "2001:db8::1");
-  assert.equal(snap.form.relays[0].user, "v6user");
-  assert.equal(snap.form.relays[0].hasAuth, true);
+  assert.equal(snap.relays.items.length, 1);
+  assert.equal(snap.relays.items[0].hostname, "2001:db8::1");
+  assert.equal(snap.relays.items[0].user, "v6user");
+  assert.equal(snap.relays.items[0].hasAuth, true);
+
+  // Unbound KV blocks relay save payload
+  store.dispatch({
+    type: "CONFIG_LOADED",
+    server: { host: "relay.example", hasKv: false },
+    config: null
+  });
+  assert.equal(buildRelaySavePayload(store.getSnapshot(), []).ok, false);
 
   // 3. MAX_RELAYS = 8 limit enforcement when adding relays
   const eightRelays = Array.from({ length: 8 }, (_, i) => ({
@@ -1146,28 +1184,28 @@ test("upstream relays: CONFIG_LOADED username preservation and MAX_RELAYS = 8 co
   }));
   store.dispatch({
     type: "CONFIG_LOADED",
-    server: { host: "relay.example", hasKv: true, relays: [] },
+    server: { host: "relay.example", hasKv: true },
     config: { sources: [], relays: eightRelays }
   });
   snap = store.getSnapshot();
-  assert.equal(snap.form.relays.length, 8);
+  assert.equal(snap.relays.items.length, 8);
 
   // Attempting to add 9th relay is blocked with error
   store.dispatch({ type: "RELAY_MODAL_OPENED", relay: null });
   store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "hostname", value: "10.0.1.9" });
   store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "port", value: "1080" });
-  snap = store.dispatch({ type: "RELAY_MODAL_SAVED" });
-  assert.match(snap.relayModal.error, /maximum 8 relays supported/i);
-  assert.equal(snap.form.relays.length, 8);
+  const overCap = buildRelayUpsertList(snap.relays.items, store.getSnapshot().relayModal);
+  assert.equal(overCap.ok, false);
+  assert.match(overCap.error, /maximum 8 relays supported/i);
 
   // Editing existing 8th relay is still permitted
   store.dispatch({ type: "RELAY_MODAL_CLOSED" });
-  store.dispatch({ type: "RELAY_MODAL_OPENED", relay: snap.form.relays[7] });
+  store.dispatch({ type: "RELAY_MODAL_OPENED", relay: snap.relays.items[7] });
   store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "port", value: "1081" });
-  snap = store.dispatch({ type: "RELAY_MODAL_SAVED" });
-  assert.equal(snap.relayModal, null);
-  assert.equal(snap.form.relays.length, 8);
-  assert.equal(snap.form.relays[7].port, 1081);
+  const editedEighth = buildRelayUpsertList(snap.relays.items, store.getSnapshot().relayModal);
+  assert.equal(editedEighth.ok, true);
+  assert.equal(editedEighth.relays.length, 8);
+  assert.equal(editedEighth.relays[7].port, 1081);
 });
 
 test("upstream relays: TCP proxy (Port Forward) normalization, default port switching, and payload sanitization", () => {
@@ -1210,7 +1248,7 @@ test("upstream relays: TCP proxy (Port Forward) normalization, default port swit
   store.dispatch({ type: "AUTH_STATUS_LOADED", authenticated: true });
   store.dispatch({
     type: "CONFIG_LOADED",
-    server: { host: "relay.example", hasKv: true, relays: [] },
+    server: { host: "relay.example", hasKv: true },
     config: { sources: [] }
   });
 
@@ -1250,23 +1288,25 @@ test("upstream relays: TCP proxy (Port Forward) normalization, default port swit
   assert.equal(snap.relayModal.kind, "socks5");
   assert.equal(snap.relayModal.port, "8443");
 
-  // 3. Saving and buildSaveConfig payload sanitization
+  // 3. Instant upsert and buildSaveConfig payload sanitization
   store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "kind", value: "proxy" });
   store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "hostname", value: " edge-proxy.corp " });
   store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "port", value: "443" });
   store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "user", value: "ignored_user" });
   store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "pass", value: "ignored_pass" });
-  snap = store.dispatch({ type: "RELAY_MODAL_SAVED" });
+  const proxyBuilt = buildRelayUpsertList(store.getSnapshot().relays.items, store.getSnapshot().relayModal);
+  assert.equal(proxyBuilt.ok, true);
+  snap = store.dispatch({ type: "RELAY_MUTATION_SUCCEEDED", relays: proxyBuilt.relays, closeModal: true, timestamp: 9998 });
 
   assert.equal(snap.relayModal, null);
-  assert.equal(snap.form.relays.length, 1);
-  assert.equal(snap.form.relays[0].kind, "proxy");
-  assert.equal(snap.form.relays[0].hostname, "edge-proxy.corp");
-  assert.equal(snap.form.relays[0].port, 443);
-  assert.equal(snap.form.relays[0].user, null);
-  assert.equal(snap.form.relays[0].pass, "");
-  assert.equal(snap.form.relays[0].hasAuth, false);
-  assert.equal(snap.dirty, true);
+  assert.equal(snap.relays.items.length, 1);
+  assert.equal(snap.relays.items[0].kind, "proxy");
+  assert.equal(snap.relays.items[0].hostname, "edge-proxy.corp");
+  assert.equal(snap.relays.items[0].port, 443);
+  assert.equal(snap.relays.items[0].user, null);
+  assert.equal(snap.relays.items[0].pass, "");
+  assert.equal(snap.relays.items[0].hasAuth, false);
+  assert.equal(snap.dirty, false);
 
   // Add a SOCKS5 relay with auth for mixed payload testing
   store.dispatch({ type: "RELAY_MODAL_OPENED", relay: null });
@@ -1274,11 +1314,11 @@ test("upstream relays: TCP proxy (Port Forward) normalization, default port swit
   store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "port", value: "1080" });
   store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "user", value: "alice" });
   store.dispatch({ type: "RELAY_MODAL_FIELD_CHANGED", field: "pass", value: "secret123" });
-  snap = store.dispatch({ type: "RELAY_MODAL_SAVED" });
-  assert.equal(snap.form.relays.length, 2);
+  const mixedBuilt = buildRelayUpsertList(store.getSnapshot().relays.items, store.getSnapshot().relayModal);
+  assert.equal(mixedBuilt.ok, true);
 
   // Verify buildSaveConfig payload: proxy must not contain user or pass
-  const savedCfg = buildSaveConfig(snap.form);
+  const savedCfg = buildSaveConfig(snap.form, mixedBuilt.relays);
   assert.deepEqual(savedCfg.relays, [
     { kind: "proxy", hostname: "edge-proxy.corp", port: 443 },
     { kind: "socks5", hostname: "socks.corp", port: 1080, user: "alice", pass: "secret123" }
@@ -1288,16 +1328,16 @@ test("upstream relays: TCP proxy (Port Forward) normalization, default port swit
   assert.equal("user" in savedCfg.relays[1], true);
   assert.equal("pass" in savedCfg.relays[1], true);
 
-  // 4. SAVE_SUCCEEDED retains immutability and reset flags
-  snap = store.dispatch({ type: "SAVE_SUCCEEDED", savedForm: snap.form, timestamp: 9999 });
+  // 4. RELAY_MUTATION_SUCCEEDED retains immutability and resets plaintext pass
+  snap = store.dispatch({ type: "RELAY_MUTATION_SUCCEEDED", relays: mixedBuilt.relays, closeModal: true, timestamp: 9999 });
   assert.equal(snap.dirty, false);
-  assert.equal(snap.form.relays[0].hasAuth, false);
-  assert.equal(snap.form.relays[0].pass, "");
-  assert.equal(snap.form.relays[1].hasAuth, true);
-  assert.equal(snap.form.relays[1].pass, "");
+  assert.equal(snap.relays.items[0].hasAuth, false);
+  assert.equal(snap.relays.items[0].pass, "");
+  assert.equal(snap.relays.items[1].hasAuth, true);
+  assert.equal(snap.relays.items[1].pass, "");
 
   // 5. Open edit modal on proxy relay reflects proxy attributes
-  store.dispatch({ type: "RELAY_MODAL_OPENED", relay: snap.form.relays[0] });
+  store.dispatch({ type: "RELAY_MODAL_OPENED", relay: snap.relays.items[0] });
   snap = store.getSnapshot();
   assert.equal(snap.relayModal.mode, "edit");
   assert.equal(snap.relayModal.kind, "proxy");

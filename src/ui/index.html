@@ -248,10 +248,14 @@
                 <button type="button" class="btn btn-secondary btn-xs" id="add-relay-btn">Add Relay</button>
               </div>
               <div class="tray-body">
+                <div id="relays-error" class="banner banner-danger diag-banner hidden" role="alert"></div>
+                <p id="relays-no-kv" class="muted pad hidden">
+                  Bind a KV namespace named <code>KV</code> to configure and persist upstream relays.
+                </p>
                 <ul id="relays-list" class="kv-list"></ul>
               </div>
               <div class="tray-foot">
-                <span>Chained SOCKS5 upstreams for outbound egress. Direct mode if empty.</span>
+                <span>Ordered KV upstreams (SOCKS5 / TCP Proxy) for outbound egress. Direct mode if empty.</span>
               </div>
             </section>
           </div>

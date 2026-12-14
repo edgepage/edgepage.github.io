@@ -3,6 +3,10 @@ import { buildFeedUrl } from "../core/compiler.js";
 import { renderQrData } from "../core/qr.js";
 import {
   buildGrantUpsertPayload,
+  buildRelayDeleteList,
+  buildRelayMoveList,
+  buildRelaySavePayload,
+  buildRelayUpsertList,
   buildSaveConfig,
   compileGrantDirectLinks,
   createInitialState,
@@ -146,6 +150,8 @@ const dom = {
   relaysPanel: document.getElementById("relays-panel"),
   relaysCount: document.getElementById("relays-count"),
   addRelayBtn: document.getElementById("add-relay-btn"),
+  relaysError: document.getElementById("relays-error"),
+  relaysNoKv: document.getElementById("relays-no-kv"),
   relaysList: document.getElementById("relays-list"),
   relayModal: document.getElementById("relay-modal"),
   relayModalTitle: document.getElementById("relay-modal-title"),
@@ -182,6 +188,8 @@ let lastRenderedPreviewGrants = null;
 let lastRenderedRawText = null;
 let lastRenderedQrUri = null;
 let lastRenderedRelaysKey = null;
+let lastRenderedRelaysHasKv = null;
+let lastRenderedRelaysBusy = null;
 
 function resetRenderCaches() {
   lastRenderedDiag = null;
@@ -195,6 +203,8 @@ function resetRenderCaches() {
   lastRenderedRawText = null;
   lastRenderedQrUri = null;
   lastRenderedRelaysKey = null;
+  lastRenderedRelaysHasKv = null;
+  lastRenderedRelaysBusy = null;
 }
 
 function notify(message) {
@@ -1139,13 +1149,33 @@ function renderSourceModal(snapshot) {
 }
 
 function renderRelays(snapshot) {
-  const relays = snapshot.form.relays || [];
+  const hasKv = snapshot.server.hasKv !== false;
+  const relaysState = snapshot.relays;
+  const relays = relaysState.items || [];
   const count = relays.length;
-  dom.relaysCount.textContent = `${count} ${count === 1 ? "relay" : "relays"}`;
-  dom.addRelayBtn.disabled = count >= MAX_RELAYS;
+  const busy = relaysState.saving || snapshot.saving;
 
-  if (lastRenderedRelaysKey === relays) return;
-  lastRenderedRelaysKey = relays;
+  setVisible(dom.relaysNoKv, snapshot.configLoaded && !hasKv);
+  setVisible(dom.relaysError, Boolean(relaysState.error));
+  dom.relaysError.textContent = relaysState.error || "";
+  dom.relaysCount.textContent = `${count} ${count === 1 ? "relay" : "relays"}`;
+  dom.addRelayBtn.disabled = !hasKv || busy || count >= MAX_RELAYS;
+
+  if (
+    lastRenderedRelaysKey === relaysState &&
+    lastRenderedRelaysHasKv === hasKv &&
+    lastRenderedRelaysBusy === busy
+  ) {
+    return;
+  }
+  lastRenderedRelaysKey = relaysState;
+  lastRenderedRelaysHasKv = hasKv;
+  lastRenderedRelaysBusy = busy;
+
+  if (!hasKv) {
+    dom.relaysList.replaceChildren();
+    return;
+  }
 
   if (count === 0) {
     const empty = document.createElement("li");
@@ -1212,9 +1242,10 @@ function renderRelays(snapshot) {
       upBtn.className = "btn btn-secondary btn-xs";
       upBtn.textContent = "↑";
       upBtn.title = "Move hop up";
-      upBtn.disabled = idx === 0;
+      upBtn.disabled = busy || idx === 0;
       upBtn.addEventListener("click", () => {
-        store.dispatch({ type: "RELAY_MOVED", relayId: relay.id, delta: -1 });
+        const moved = buildRelayMoveList(store.getSnapshot().relays.items, relay.id, -1);
+        if (moved.ok) void submitRelayMutation(moved.relays, "Relay order updated", false);
       });
 
       const downBtn = document.createElement("button");
@@ -1222,15 +1253,17 @@ function renderRelays(snapshot) {
       downBtn.className = "btn btn-secondary btn-xs";
       downBtn.textContent = "↓";
       downBtn.title = "Move hop down";
-      downBtn.disabled = idx === count - 1;
+      downBtn.disabled = busy || idx === count - 1;
       downBtn.addEventListener("click", () => {
-        store.dispatch({ type: "RELAY_MOVED", relayId: relay.id, delta: 1 });
+        const moved = buildRelayMoveList(store.getSnapshot().relays.items, relay.id, 1);
+        if (moved.ok) void submitRelayMutation(moved.relays, "Relay order updated", false);
       });
 
       const editBtn = document.createElement("button");
       editBtn.type = "button";
       editBtn.className = "btn btn-secondary btn-xs";
       editBtn.textContent = "Edit";
+      editBtn.disabled = busy;
       editBtn.addEventListener("click", () => {
         store.dispatch({ type: "RELAY_MODAL_OPENED", relay });
       });
@@ -1249,6 +1282,7 @@ function renderRelayModal(snapshot) {
 
   const isEdit = modal.mode === "edit";
   const isProxy = modal.kind === "proxy";
+  const busy = snapshot.relays.saving || snapshot.saving;
   dom.relayModalTitle.textContent = isEdit ? "Edit Upstream Relay" : "Add Upstream Relay";
 
   if (dom.relayKind.value !== modal.kind) {
@@ -1268,7 +1302,9 @@ function renderRelayModal(snapshot) {
   dom.relayModalError.textContent = modal.error || "";
 
   setVisible(dom.relayDeleteBtn, isEdit);
-  dom.relaySaveBtn.textContent = isEdit ? "Save Relay" : "Add Relay";
+  dom.relayDeleteBtn.disabled = busy;
+  dom.relaySaveBtn.disabled = busy;
+  dom.relaySaveBtn.textContent = busy ? "Saving…" : isEdit ? "Save Relay" : "Add Relay";
 }
 
 function clearSensitiveDom() {
@@ -1360,6 +1396,41 @@ async function submitGrantMutation(body, successMsg, closeModal) {
     type: "GRANT_MUTATION_SUCCEEDED",
     grants: res.data.grants,
     closeModal
+  });
+  notify(successMsg);
+}
+
+async function submitRelayMutation(nextRelays, successMsg, closeModal) {
+  const snap = store.getSnapshot();
+  if (snap.saving || snap.relays.saving || snap.server.hasKv === false) return;
+  const built = buildRelaySavePayload(snap, nextRelays);
+  if (!built.ok) {
+    store.dispatch({ type: "RELAY_MUTATION_FAILED", error: built.error });
+    return;
+  }
+
+  const reqEpoch = authEpoch;
+  store.dispatch({ type: "RELAY_MUTATION_STARTED" });
+  const res = await requestJson("/save", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(built.body)
+  });
+  if (reqEpoch !== authEpoch) return;
+  if (!res.ok) {
+    store.dispatch({
+      type: "RELAY_MUTATION_FAILED",
+      error: res.networkError
+        ? "Network error saving relays"
+        : `Relay update failed: ${res.data?.error || `HTTP ${res.status}`}`
+    });
+    return;
+  }
+  store.dispatch({
+    type: "RELAY_MUTATION_SUCCEEDED",
+    relays: built.relays,
+    closeModal,
+    timestamp: res.data.timestamp
   });
   notify(successMsg);
 }
@@ -1636,7 +1707,7 @@ dom.distributionForm.addEventListener("submit", async (e) => {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      config: buildSaveConfig(submittedForm),
+      config: buildSaveConfig(submittedForm, snap.relays.items),
       templates: { default: snap.compiledTemplate }
     })
   });
@@ -1784,13 +1855,23 @@ for (const [field, el] of [
 
 dom.relayForm.addEventListener("submit", (e) => {
   e.preventDefault();
-  store.dispatch({ type: "RELAY_MODAL_SAVED" });
+  const snap = store.getSnapshot();
+  if (!snap.relayModal || snap.relays.saving || snap.saving) return;
+  const built = buildRelayUpsertList(snap.relays.items, snap.relayModal);
+  if (!built.ok) {
+    store.dispatch({ type: "RELAY_MUTATION_FAILED", error: built.error });
+    return;
+  }
+  const msg = snap.relayModal.mode === "edit" ? "Relay updated" : "Relay added";
+  void submitRelayMutation(built.relays, msg, true);
 });
 
 dom.relayDeleteBtn.addEventListener("click", () => {
-  const modal = store.getSnapshot().relayModal;
-  if (!modal || modal.mode !== "edit" || !modal.id) return;
-  store.dispatch({ type: "RELAY_DELETED", relayId: modal.id });
+  const snap = store.getSnapshot();
+  const modal = snap.relayModal;
+  if (!modal || modal.mode !== "edit" || !modal.id || snap.relays.saving || snap.saving) return;
+  const next = buildRelayDeleteList(snap.relays.items, modal.id);
+  void submitRelayMutation(next.relays, "Relay deleted", true);
 });
 
 document.addEventListener("keydown", (e) => {
